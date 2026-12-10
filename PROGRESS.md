@@ -235,6 +235,7 @@ This file said "not a git repository" and "28/28", but `git log` showed 9 commit
 - **Added:** `docs/FEATURES_AUDIT.md`. Reproduced F-04, F-05, F-07 to F-10 and F-17 against the real app with the test fakes (throwaway script outside the repo).
 - **Fixed:** conflict markers in this file.
 - **Not done:** no code changes; no live-service verification; not pushed.
+- **Commit:** `056d8ed`.
 
 ### 2026-10-28: v1.0 backend, docs, tests
 - **Built:** config; token sign/verify; redaction; read-only log client; evidence builder; Gemma adapter; Khaya client; language layer; support agent; in-memory store; Express API; seed and Khaya check scripts; docs; `CLAUDE.md`.
