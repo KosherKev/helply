@@ -13,7 +13,7 @@ const understand = (text) => {
 /** A live workspace with a log source. `llm` can be swapped to simulate failures. */
 const setup = async ({ llm, rows = [logRow("usr_ama")] } = {}) => {
   const cls = makeCls(rows);
-  const s = await boot({ overrides: { fetchImpl: cls.fetchImpl, llm: llm || makeLlm({ understand, kb: "Delivery takes 1 to 3 days." }), language: makeLanguage() } });
+  const s = await boot({ env: { RATE_SUPPORT_IP: "1000", RATE_SUPPORT_WS: "1000" }, overrides: { fetchImpl: cls.fetchImpl, llm: llm || makeLlm({ understand, kb: "Delivery takes 1 to 3 days." }), language: makeLanguage() } });
   const owner = await s.register("Pipeline");
   await s.call("/v1/log-source", { method: "PUT", token: owner.token, body: { baseUrl: "http://logs.test", apiKey: "k", service: "demo-shop-api" } });
   const tokenFor = async (userId) => (await s.call("/v1/identity/tokens", { method: "POST", token: owner.token, body: { userId } })).data.token;
@@ -79,5 +79,37 @@ test("a long customer message is stored whole, not cut at the log-field cap", as
     const r = await say(msg.slice(0, 900));
     const d = (await s.call(`/v1/conversations/${r.data.conversationId}`, { token: owner.token })).data;
     assert.equal(d.messages[0].text.length, msg.slice(0, 900).trim().length);
+  } finally { await s.close(); }
+});
+
+test("the AI sees the latest messages and the transcript pages back from the newest", async () => {
+  const seen = [];
+  const base = makeLlm({ understand });
+  const llm = { ...base, generate: async (a) => { seen.push(a.user); return base.generate(a); } };
+  const { s, owner, say } = await setup({ llm });
+  try {
+    let id;
+    for (let i = 1; i <= 60; i += 1) id = (await say(`question number ${i}`, id ? { conversationId: id } : {})).data.conversationId;
+    // 120 messages stored. The context for the 60th question contains recent turns only, never the first ones.
+    const last = seen.filter((p) => p.includes("<conversation_so_far>")).pop();
+    assert.ok(last.includes("question number 59"));
+    assert.ok(!last.includes("question number 1\n") && !last.includes("question number 2\n"));
+
+    const first = (await s.call(`/v1/conversations/${id}`, { token: owner.token })).data;
+    assert.equal(first.messages.length, 100);
+    assert.equal(first.messages.at(-1).role, "ai");
+    assert.ok(first.messages.some((m) => m.text === "question number 60"));
+    assert.ok(first.olderCursor);
+    const older = (await s.call(`/v1/conversations/${id}?before=${first.olderCursor}&limit=100`, { token: owner.token })).data;
+    assert.equal(older.messages.length, 20);
+    assert.equal(older.olderCursor, null);
+    assert.equal(older.messages[0].text, "question number 1");
+    assert.equal(new Set([...first.messages, ...older.messages].map((m) => m.id)).size, 120);
+
+    // the customer's own poll also starts from the newest
+    const poll = await s.call(`/v1/support/conversations/${id}/messages`, { headers: { "x-helply-public-key": owner.workspace.publicKey } });
+    assert.equal(poll.status, 200);
+    assert.ok(poll.data.messages.length > 0 && poll.data.messages.length <= 100);
+    assert.ok(poll.data.messages.every((m) => m.role !== "customer"));
   } finally { await s.close(); }
 });

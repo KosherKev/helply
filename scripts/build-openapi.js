@@ -45,7 +45,7 @@ const schemas = {
   Conversation: obj({ id: str, customerId: nul(str), customerName: nul(str), language: lang, status: en("ai", "needs_human", "human", "resolved"), handedOff: bool, assigneeId: nul(str), firstResponseMs: nul(int), createdAt: str, updatedAt: str, lastMessage: nul(str), messageCount: int },
     ["id", "customerId", "customerName", "language", "status", "handedOff", "assigneeId", "firstResponseMs", "createdAt", "updatedAt"]),
   ConversationPage: page(S("Conversation")),
-  ConversationDetail: { allOf: [S("Conversation"), obj({ messages: arr(S("Message")), ticketIds: arr(str) })] },
+  ConversationDetail: { allOf: [S("Conversation"), obj({ messages: arr(S("Message")), olderCursor: nul(str), ticketIds: arr(str) })] },
   AgentReplyResult: obj({ message: S("Message"), roundTrip: { oneOf: [{ type: "null" }, S("RoundTrip")] }, held: bool }),
   TranslationPreview: obj({ text: str, english: str, roundTrip: { oneOf: [{ type: "null" }, S("RoundTrip")] } }),
   PendingReply: obj({ id: str, conversationId: str, role: en("ai", "agent"), text: str, english: nul(str), language: nul(str), roundTrip: { oneOf: [{ type: "null" }, S("RoundTrip")] }, customerMessage: nul(str), createdAt: str }),
@@ -129,7 +129,7 @@ const ops = {
 
   "POST /v1/support/message": ["Customer message", "Support", "public", obj({ message: str, token: str, language: lang, conversationId: str, publicKey: str }, ["message"]), ref("SupportResponse"), 200],
   "POST /v1/support/voice": ["Customer voice message", "Support", "public", obj({ audioBase64: str, language: lang, token: str, conversationId: str, publicKey: str }, ["audioBase64"]), ref("VoiceResponse"), 200],
-  "GET /v1/support/conversations/{id}/messages": ["Customer polls for agent and AI replies", "Support", "public", null, obj({ status: en("ai", "needs_human", "human", "resolved"), messages: arr(obj({ id: str, role: str, text: str, english: nul(str), language: nul(str), createdAt: str })) }), 200, { query: ["after"] }],
+  "GET /v1/support/conversations/{id}/messages": ["Customer polls for team and AI replies (newest 100, or those after a message id)", "Support", "public", null, obj({ status: en("ai", "needs_human", "human", "resolved"), messages: arr(obj({ id: str, role: str, text: str, english: nul(str), language: nul(str), createdAt: str })) }), 200, { query: ["after"] }],
 
   "POST /v1/auth/register": ["Create a workspace and its owner (when sign-up is open)", "Auth", "public", obj({ email: str, password: str, workspaceName: str, name: str }, ["email", "password", "workspaceName"]), ref("Session"), 201],
   "POST /v1/auth/login": ["Log in (backoff after repeated failures)", "Auth", "public", obj({ email: str, password: str, workspaceId: str }, ["email", "password"]), ref("Session"), 200],
@@ -163,7 +163,7 @@ const ops = {
   "GET /v1/webhooks/{id}/deliveries": ["Delivery log", "Developers", "admin", null, obj({ data: arr(S("Delivery")) }), 200],
 
   "GET /v1/conversations": ["List conversations", "Conversations", "agent", null, ref("ConversationPage"), 200, { scope: "conversations:read", query: ["status", "language", "q", "userId", "from", "to", "limit", "cursor"] }],
-  "GET /v1/conversations/{id}": ["Conversation with messages, evidence and trace", "Conversations", "agent", null, ref("ConversationDetail"), 200, { scope: "conversations:read" }],
+  "GET /v1/conversations/{id}": ["Conversation with messages, evidence and trace", "Conversations", "agent", null, ref("ConversationDetail"), 200, { scope: "conversations:read", query: ["before", "limit"] }],
   "POST /v1/conversations/{id}/takeover": ["Take over from the AI", "Conversations", "agent", null, ref("Conversation"), 200],
   "POST /v1/conversations/{id}/resolve": ["Resolve", "Conversations", "agent", null, ref("Conversation"), 200],
   "POST /v1/conversations/{id}/translate-preview": ["Translate a draft and run the round-trip check (nothing is sent)", "Conversations", "agent", obj({ text: str }), ref("TranslationPreview"), 200],

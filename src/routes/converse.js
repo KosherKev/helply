@@ -32,7 +32,7 @@ module.exports = (ctx) => {
     const message = scrubText(rawMessage);
     const customerId = identity?.claims.userId || null;
     const customerName = identity?.claims.name || null;
-    const history = repo.listMessages(w.id, conv.id, { limit: 12, sentOnly: true }).map((m) => ({ role: m.role === "customer" ? "customer" : "assistant", text: m.english || m.text }));
+    const history = repo.listMessages(w.id, conv.id, { limit: 12, sentOnly: true, latest: true }).map((m) => ({ role: m.role === "customer" ? "customer" : "assistant", text: m.english || m.text }));
     const settings = w.settings;
     // The customer's message is saved BEFORE any model or log work, so a failure further down can never lose it.
     const customerMsg = repo.addMessage(w.id, conv.id, { role: "customer", text: message, english: null, language: conv.language });

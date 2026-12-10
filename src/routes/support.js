@@ -137,7 +137,7 @@ module.exports = (ctx) => {
     const conv = repo.getConversation(resolved.workspace.id, req.params.id);
     const customerId = resolved.identity?.claims.userId || null;
     if (!conv || (conv.customerId && conv.customerId !== customerId)) throw new HttpError(404, "conversation_not_found", "Conversation not found");
-    const messages = repo.listMessages(resolved.workspace.id, conv.id, { sentOnly: true, afterId: req.query.after ? String(req.query.after) : null })
+    const messages = repo.listMessages(resolved.workspace.id, conv.id, { sentOnly: true, ...(req.query.after ? { afterId: String(req.query.after) } : { latest: true, limit: 100 }) })
       .filter((m) => m.role !== "customer")
       .map((m) => ({ id: m.id, role: m.role, text: m.text, english: m.english, language: m.language, createdAt: m.createdAt }));
     res.json({ status: conv.status, messages });
@@ -162,8 +162,9 @@ module.exports = (ctx) => {
   route("get", "/v1/conversations/:id", guard({ role: "agent", scope: "conversations:read" }), (req, res) => {
     const c = loadConv(req);
     const ws = ctx.wsOf(req);
-    const tickets = repo.listTickets(ws, { limit: 100 }).data.filter((t) => t.conversationId === c.id).map((t) => t.id);
-    res.json({ ...c, messages: repo.listMessages(ws, c.id), ticketIds: tickets });
+    const tickets = repo.ticketIdsForConversation(ws, c.id);
+    const page = repo.messagePage(ws, c.id, { limit: req.query.limit, beforeId: req.query.before ? String(req.query.before) : null });
+    res.json({ ...c, messages: page.messages, olderCursor: page.olderCursor, ticketIds: tickets });
   });
 
   route("post", "/v1/conversations/:id/takeover", guard({ role: "agent" }), (req, res) => {
@@ -235,7 +236,7 @@ module.exports = (ctx) => {
     const ws = ctx.wsOf(req);
     res.json({
       data: repo.listPendingMessages(ws).map((m) => {
-        const msgs = repo.listMessages(ws, m.conversationId, { limit: 100 });
+        const msgs = repo.listMessages(ws, m.conversationId, { limit: 100, latest: true });
         const lastCustomer = [...msgs].reverse().find((x) => x.role === "customer");
         return { id: m.id, conversationId: m.conversationId, role: m.role, text: m.text, english: m.english, language: m.language, roundTrip: m.meta?.roundTrip || null, customerMessage: lastCustomer?.english || lastCustomer?.text || null, createdAt: m.createdAt };
       }),

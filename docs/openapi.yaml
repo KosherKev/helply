@@ -230,7 +230,7 @@ paths:
     get:
       tags:
         - Support
-      summary: Customer polls for agent and AI replies
+      summary: Customer polls for team and AI replies (newest 100, or those after a message id)
       operationId: get_v1_support_conversations__id_messages
       parameters:
         - name: id
@@ -1607,6 +1607,16 @@ paths:
           required: true
           schema:
             type: string
+        - name: before
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
       security:
         - sessionAuth: []
         - apiKeyAuth: []
@@ -5787,12 +5797,17 @@ components:
               type: array
               items:
                 $ref: "#/components/schemas/Message"
+            olderCursor:
+              type:
+                - string
+                - "null"
             ticketIds:
               type: array
               items:
                 type: string
           required:
             - messages
+            - olderCursor
             - ticketIds
     AgentReplyResult:
       type: object

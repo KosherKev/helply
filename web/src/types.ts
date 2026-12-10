@@ -73,7 +73,7 @@ export interface Conversation {
   id: string; customerId: string | null; customerName: string | null; language: LangCode; status: ConversationStatus; handedOff: boolean
   assigneeId: string | null; firstResponseMs: number | null; createdAt: string; updatedAt: string; lastMessage?: string | null; messageCount?: number
 }
-export interface ConversationDetail extends Conversation { messages: Message[]; ticketIds: string[] }
+export interface ConversationDetail extends Conversation { messages: Message[]; olderCursor: string | null; ticketIds: string[] }
 
 export interface WorkspaceSettings { languages: LangCode[]; escalationThreshold: number; retentionDays: number; holdFlaggedReplies: boolean; brandColor: string; aiLive: boolean }
 export interface Workspace { id: string; name: string; slug: string; publicKey: string; settings: WorkspaceSettings; createdAt: string }

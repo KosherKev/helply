@@ -28,10 +28,19 @@ export default function ConversationDetail() {
   const [preview, setPreview] = useState<{ text: string; roundTrip: RoundTrip | null } | null>(null)
   const [busy, setBusy] = useState<string | null>(null)
   const [err, setErr] = useState<string | null>(null)
-  const c = conv.data
+  const [older, setOlder] = useState<Message[]>([])
+  const [olderCursor, setOlderCursor] = useState<string | null | undefined>(undefined) // undefined = use the server's cursor
+  const c0 = conv.data
+  const cursor = olderCursor === undefined ? c0?.olderCursor ?? null : olderCursor
+  const c = c0 ? { ...c0, messages: [...older, ...c0.messages.filter((m) => !older.some((o) => o.id === m.id))] } : c0
 
   useEffect(() => { const t = setInterval(() => void conv.reload(true), 8000); return () => clearInterval(t) }, [id]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { setPreview(null) }, [draft, mode])
+  useEffect(() => { setOlder([]); setOlderCursor(undefined) }, [id])
+  const loadOlder = () => act('older', async () => {
+    const page = await call<Detail>(`/v1/conversations/${id}?before=${cursor}`)
+    setOlder((p) => [...page.messages, ...p]); setOlderCursor(page.olderCursor)
+  })
 
   const aiMsgs = useMemo(() => c?.messages.filter((m) => m.role === 'ai') ?? [], [c])
   const shown = aiMsgs.find((m) => m.id === selected) ?? aiMsgs[aiMsgs.length - 1] ?? null
@@ -65,6 +74,7 @@ export default function ConversationDetail() {
       <div className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)]">
         <div>
           <Card className="p-3">
+            {cursor && <div className="mb-3 text-center"><Button variant="secondary" size="sm" disabled={busy !== null} onClick={() => void loadOlder()}>{busy === 'older' ? 'Loading…' : 'Load earlier messages'}</Button></div>}
             <ol aria-label="Transcript" className="space-y-3">
               {c.messages.map((m) => (
                 <li key={m.id} className={m.role === 'customer' ? 'flex justify-end' : 'flex justify-start'}>

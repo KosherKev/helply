@@ -20,6 +20,7 @@ const parse = (s, d = null) => {
 };
 const like = (s) => `%${String(s).replace(/[%_\\]/g, (c) => `\\${c}`)}%`;
 const clampLimit = (n, d = 25) => Math.min(100, Math.max(1, Number.parseInt(n, 10) || d));
+const messageLimit = (n, d = 200) => Math.min(201, Math.max(1, Number.parseInt(n, 10) || d)); // one above 200 so a page can tell whether more exist
 
 const tokenize = (s) => (String(s).toLowerCase().match(/[a-z0-9ɛɔ]+/g) || []).filter((w) => w.length > 2);
 
@@ -222,10 +223,28 @@ const createRepo = (db) => {
     return getMessage(ws, id);
   };
   const getMessage = (ws, id) => toMessage(q("SELECT * FROM messages WHERE workspace_id = ? AND id = ?").get(need(ws), String(id)));
-  const listMessages = (ws, conversationId, { limit = 200, sentOnly = false, afterId = null } = {}) => {
+  /**
+   * Oldest-first by default. With `latest` it returns the NEWEST `limit` messages (still oldest-first), optionally those before
+   * `beforeId`, for history windows and transcript pages. `afterId` pages forward from a known message.
+   */
+  const listMessages = (ws, conversationId, { limit = 200, sentOnly = false, afterId = null, latest = false, beforeId = null } = {}) => {
+    const sent = sentOnly ? "AND status = 'sent'" : "";
+    if (latest || beforeId) {
+      const before = beforeId ? q("SELECT seq FROM messages WHERE workspace_id = ? AND conversation_id = ? AND id = ?").get(need(ws), String(conversationId), String(beforeId))?.seq : null;
+      const rows = q(`SELECT * FROM messages WHERE workspace_id = ? AND conversation_id = ? AND seq < ? ${sent} ORDER BY seq DESC LIMIT ?`).all(need(ws), String(conversationId), before ?? Number.MAX_SAFE_INTEGER, messageLimit(limit));
+      return rows.reverse().map(toMessage);
+    }
     const after = afterId ? q("SELECT seq FROM messages WHERE workspace_id = ? AND id = ?").get(need(ws), afterId)?.seq || 0 : 0;
-    const rows = q(`SELECT * FROM messages WHERE workspace_id = ? AND conversation_id = ? AND seq > ? ${sentOnly ? "AND status = 'sent'" : ""} ORDER BY seq ASC LIMIT ?`).all(need(ws), String(conversationId), after, clampLimit(limit, 200));
+    const rows = q(`SELECT * FROM messages WHERE workspace_id = ? AND conversation_id = ? AND seq > ? ${sent} ORDER BY seq ASC LIMIT ?`).all(need(ws), String(conversationId), after, messageLimit(limit));
     return rows.map(toMessage);
+  };
+  /** A transcript page: the newest `limit` messages (before `beforeId` if given) and whether older ones exist. */
+  const messagePage = (ws, conversationId, { limit = 100, beforeId = null } = {}) => {
+    const lim = Math.min(messageLimit(limit, 100), 200);
+    const rows = listMessages(ws, conversationId, { limit: lim + 1, latest: true, beforeId });
+    const more = rows.length > lim;
+    const messages = more ? rows.slice(1) : rows;
+    return { messages, olderCursor: more ? messages[0].id : null };
   };
   const updateMessage = (ws, id, { text, english, status, language, intent, meta }) => {
     const cur = getMessage(ws, id);
@@ -252,6 +271,7 @@ const createRepo = (db) => {
     return getTicket(ws, id);
   };
   const getTicket = (ws, id) => toTicket(q("SELECT * FROM tickets WHERE workspace_id = ? AND id = ?").get(need(ws), String(id)));
+  const ticketIdsForConversation = (ws, conversationId) => q("SELECT id FROM tickets WHERE workspace_id = ? AND conversation_id = ? ORDER BY seq").all(need(ws), String(conversationId)).map((r) => r.id);
   const listTickets = (ws, { status, assigneeId, priority, language, q: text, limit, cursor } = {}) => {
     const where = ["workspace_id = ?", "is_test = 0"];
     const args = [need(ws)];
@@ -790,7 +810,7 @@ const createRepo = (db) => {
     createSession, getSessionByHash, deleteSessionByHash,
     createApiKey, listApiKeys, getApiKeyByHash, touchApiKey, revokeApiKey,
     getLogSource, putLogSource,
-    createConversation, getConversation, bindConversationCustomer, updateConversation, listConversations, addMessage, getMessage, listMessages, updateMessage, listPendingMessages,
+    createConversation, getConversation, bindConversationCustomer, updateConversation, listConversations, addMessage, getMessage, listMessages, messagePage, ticketIdsForConversation, updateMessage, listPendingMessages,
     createTicket, getTicket, listTickets, updateTicket, addNote, listNotes,
     addKnowledge, listKnowledge, getKnowledge, updateKnowledge, reindexKnowledge, deleteKnowledge, retrieve,
     addAudit, listAudit,
