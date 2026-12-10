@@ -6,12 +6,12 @@ Single source of truth for project state. Read top to bottom at the start of eve
 
 | Field | Value |
 |---|---|
-| Current phase | **v1.1 built** (API + OpenAPI + web app). Remaining before submission: keys, live-service verification, deploy, demo rehearsal, Devpost write-up. |
-| Blocking issues | None in the verified demo path. Open: `userId` filter in `../_Modules/central-logging-service` still uncommitted (KL-9, user action); native-speaker Twi/Ga/Ewe samples (KL-17); ASR untested with a real recording (KL-2); ChatFlow architecture awaiting the user's confirmation. |
-| Next action | Remaining planned backend: website indexing, customers, public-key identity, password reset, notify-fixed. Then deploy (DigitalOcean) and demo rehearsal; ChatFlow-side wiring needs the user's go-ahead. Dashboard developer builds against `npm run dev:mock` (almost everything is real now). |
-| Repo state | Git repository on `main`, last commit `5cf6745`. **Uncommitted from the 2026-10-28 live-verification session:** `src/loadEnv.js`, `test/loadEnv.test.js`, `scripts/verify-live.js`, edits to `src/server.js`, `scripts/seed-logs.js`, `scripts/check-khaya.js`, `package.json`, this file. `../central-logging-service` `userId` filter still uncommitted. |
-| Verified running | `npm test`: **77/77 pass** (Node 22.12, `--experimental-sqlite`). `cd web && npm run build` (tsc + vite + prerender): clean. Lighthouse mobile on the production build of `/`: **performance 96, accessibility 100, best practices 100**, no console errors. UI exercised in the in-app browser against the real API with **scripted fakes for Gemma, Khaya and the log service** (login, overview, conversations, takeover, translated reply preview, tickets, connections test, API key, webhook SSRF refusal, invite, audit), and checked at 375px (no horizontal scroll). **Not verified against live Gemma, Khaya or central-logging-service** (attempted from the build sandbox on 2026-10-28: network blocked, so inconclusive, not failed). `scripts/verify-live.js --e2e` was validated against the mock server (6/6 e2e steps). No linter configured (KL-7). |
-| Deadline | Hackathon submission ~19:00 Africa/Accra, 2026-10-28. Feature freeze 18:00. |
+| Current phase | **Post-submission: building it into a product.** Feature audit done 2026-12-10 (`docs/FEATURES_AUDIT.md`). |
+| Blocking issues | F-01 to F-06 in `docs/FEATURES_AUDIT.md` (human replies never reach the customer, messages lost or unredacted, sign-up cannot go live in the UI, no persistent disk). |
+| Next action | Awaiting the user's go-ahead on the first batch: audit top 10 items 1 to 3. |
+| Repo state | `main`, clean after the audit commit; not pushed. |
+| Verified running | 2026-12-10: `npm test` 127/127; `npm audit --omit=dev` 0; `helplygh.online` and `api.helplygh.online/health` 200. No live model, Khaya or log run this session. |
+| Deadline | None (hackathon submission was 2026-10-28). |
 
 ## Reconciliation (2026-10-28, landing-page session)
 
@@ -94,7 +94,6 @@ This file said "not a git repository" and "28/28", but `git log` showed 9 commit
 - **Decision:** company text is retrieved like documents (FAQ boosted, profile excerpt only when relevant), never pasted wholesale into prompts; `tone` is applied to the knowledge and explanation prompts.
 - **Verified live** (real Gemma, Khaya, logs): formal tone applied; opening hours answered from the profile; cash-on-delivery from the FAQ; test run hidden from lists; checklist moved to ready. The demo workspace in `.data/helply.db` now holds that profile and FAQ.
 
-<<<<<<< HEAD
 ### 2026-10-28 (inbox, issues, playbooks, rules, gaps, quality)
 - **Built:** `GET /v1/inbox/counts`, conversation assignment, issues (derived from ticket fingerprints, regression reopens, export), playbooks (+suggestions; wording injected for cited matching lines; `alwaysHandoff`), handoff rules (keyword/account-issue/low-confidence handovers; `human_request` always on), knowledge gaps (clustered, resolve to FAQ), message feedback and quality summary. Migration `004`. 18 operations promoted; 14 planned remain.
 - **Decision:** handoff rules can only increase handovers, never suppress one; playbook wording never applies to lines the model did not cite.
@@ -111,7 +110,6 @@ This file said "not a git repository" and "28/28", but `git log` showed 9 commit
 ### 2026-10-28 (Render deployment check)
 - **Live at `https://helply-pjww.onrender.com` (user-deployed, API only).** Probe: `/health` and `/v1/config` fine (demo mode, model, Khaya, identity on); `/`, `/demo`, `/app` 404 because only the API was deployed; the demo Ama message failed closed with `ClsError` (log service unreachable from Render, `CLS_BASE_URL` not a public URL or key mismatch); CORS allows only `http://localhost:5173`; `/v1/config` exposes the demo login password (demo mode).
 - **Fix built:** the API now serves `web/dist` from the same origin (`WEB_DIST`, defaulting to `web/dist` when present), API/health paths unaffected; the web app defaults to same-origin API URLs off localhost. +1 test (122/122). Needs a Render redeploy with the new build command (see `docs/DEPLOY.md` appendix).
-=======
 ### 2026-10-28 (landing page)
 - **Landing page lives in its own folder, `site/`** (Next.js 16 App Router, `output: 'export'`), with its own `package.json`. It never imports from or calls the API, so `src/` and `web/` are untouched. Stack per the user: Next.js, TypeScript, three.js, GSAP + ScrollTrigger, Lenis, lucide-react, Tailwind v4.
 - **UI follows the Emotion agency site (emotion-agency.com), not the brand guide's UI**, at the user's explicit instruction. Emotion's structure is copied in Helply colours with Helply content: an entry gate, a fixed 3D world, the scene-headline warp, a ring flash into a flat page, a word scrub with a focus list, a glitch gallery, a trust table, and a next-page reveal. Fonts deviate from the brand guide for the same reason: Instrument Serif, Plus Jakarta Sans and IBM Plex Mono, self-hosted via fontsource with no third-party requests.
@@ -139,7 +137,6 @@ This file said "not a git repository" and "28/28", but `git log` showed 9 commit
 - **"Who it's for" heading** set as one tight line with its caption beside it (below on phones), replacing the spread-out split heading.
 - **Photos from Pexels**, downloaded from the public CDN after web search (the pexels.com site blocks automated browsing, so no bot-check workaround), resized to WebP 640/1200 and self-hosted. Credited in the footer; the Pexels license needs no attribution.
 - **Scroll lag fixes:** flake animation moved to the vertex shader (was a 7,000-flake CPU loop re-uploading ~450 KB per frame); the world renders on GSAP's ticker after Lenis; resolution cap 1.5 and adaptive step-down; no animated CSS blur on headlines; no backdrop-filter over the canvas; focus list reads then writes layout; text scrub follows Lenis directly (no extra 0.6 s lag); all shape buffers uploaded before the gate opens.
->>>>>>> df95992d45c25bb855b38bc79a6fab63ab2e6baf
 
 ### 2026-10-28 (frontend on Vercel)
 - **Deployed `web/` to Vercel with the CLI** (project `helply-web`, account kosherkev): **https://helply-web-bice.vercel.app**. `web/vercel.json` proxies `/v1/*` and `/health` to the Render API (`https://helply-pjww.onrender.com`) so the browser sees one origin (no CORS change on Render), with an SPA fallback and security/cache headers. Verified: `/`, `/demo`, `/app/login` 200; proxied demo token and a knowledge-base answer work; `/demo` loads with no console errors and shows model, Khaya, logs and voice connected.
@@ -164,6 +161,10 @@ This file said "not a git repository" and "28/28", but `git log` showed 9 commit
 
 ### 2026-10-28 (pushed; domain status)
 - **Pushed `main`** (`3193eaa`). Vercel's Git integration builds with the root `vercel.json` (installs and builds `site/` and `web/`, serves `site/deploy`); build verified Ready. `https://helplygh.online` serves the Next.js landing page at `/` (entry gate, no redirect in a clean browser), the web app at `/demo` and `/app/*`; `www` redirects to the apex. `api.helplygh.online/health` now returns 200 (Render certificate issued). Remaining: point `site/vercel.json` and root `vercel.json` rewrites at the API domain, set `NEXT_PUBLIC_API_URL` for the orb, once CORS is confirmed.
+
+### 2026-12-10 (feature audit)
+- **The project continues past the hackathon** (user). Audited with the user's Feature-Completeness Auditor; findings and priority order live in `docs/FEATURES_AUDIT.md`.
+- **Resolved the merge conflict markers** committed in this file; both sides were real entries and are kept.
 
 ## Known Limitations
 
@@ -210,6 +211,8 @@ This file said "not a git repository" and "28/28", but `git log` showed 9 commit
 
 47. On the Vercel+Render pair every visitor reaches the API from the proxy, so per-IP rate limits may share one address; `TRUST_PROXY` needs the real hop count measured on the live service. Cold-start seeding restores demo data only: workspaces registered by visitors are lost on restart until the API gets a persistent disk or Postgres.
 
+48. Open findings from the 2026-12-10 audit are tracked as F-01 to F-26 in `docs/FEATURES_AUDIT.md`. ~~KL-9 (`userId` filter uncommitted in central-logging-service)~~: committed there as `f9af687`; whether the deployed instance has it is unchecked.
+
 ## Next Steps
 
 1. ~~`git init -b main`, first commit, record the real hash here (KL-16).~~ Done (`69e08d6`).
@@ -224,8 +227,14 @@ This file said "not a git repository" and "28/28", but `git log` showed 9 commit
 10. ~~Landing page~~ (built in `site/`, branch `landing-page`). Review and merge are the user's call; never merged by Claude.
 11. ~~Decide `/` routing (KL-19).~~ ~~Confirm `GITHUB_URL` (KL-20)~~; have `/demo` read `?q=` (KL-21). Set `CORS_ORIGIN` and `GEMMA_API_KEY`, then try the orb end to end (KL-30).
 12. Enable gzip/brotli on the static host and re-run Lighthouse mobile on the deployed URL.
+13. Work the top 10 in `docs/FEATURES_AUDIT.md`, starting with items 1 to 3.
 
 ## Changelog
+
+### 2026-12-10: feature audit
+- **Added:** `docs/FEATURES_AUDIT.md`. Reproduced F-04, F-05, F-07 to F-10 and F-17 against the real app with the test fakes (throwaway script outside the repo).
+- **Fixed:** conflict markers in this file.
+- **Not done:** no code changes; no live-service verification; not pushed.
 
 ### 2026-10-28: v1.0 backend, docs, tests
 - **Built:** config; token sign/verify; redaction; read-only log client; evidence builder; Gemma adapter; Khaya client; language layer; support agent; in-memory store; Express API; seed and Khaya check scripts; docs; `CLAUDE.md`.
