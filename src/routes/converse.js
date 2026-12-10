@@ -5,6 +5,7 @@
  * Callers decide WHICH workspace and WHICH verified identity; this module never reads either from request input.
  */
 const { FALLBACK } = require("../agent/supportAgent");
+const { HttpError } = require("../errors");
 
 const HOLD_TEXT = "A team member is checking this reply and will answer you shortly.";
 
@@ -31,17 +32,34 @@ module.exports = (ctx) => {
     const customerName = identity?.claims.name || null;
     const history = repo.listMessages(w.id, conv.id, { limit: 12, sentOnly: true }).map((m) => ({ role: m.role === "customer" ? "customer" : "assistant", text: m.english || m.text }));
     const settings = w.settings;
-    const result = await agent.handleMessage({
-      text: message, token: identity ? token : undefined, languageHint,
-      ctx: {
-        store: ctx.store.forWorkspace(w.id), cls: ctx.logSourceFor(w), jwtSecret: ctx.identitySecret(w), identityKey: ctx.identityVerify(w), trustedIdentity, roundTripThreshold: settings.escalationThreshold, tone: repo.getBusinessProfile(w.id).tone, playbooks: repo.listPlaybooks(w.id), rules: repo.getHandoffRules(w.id),
-        history, conversationId: conv.id, visitorId,
-        audit: ({ action, detail }) => repo.addAudit(w.id, { actorType: "customer", actorId: customerId, action, detail: test ? { ...detail, test: true } : detail }),
-      },
-    });
+    // The customer's message is saved BEFORE any model or log work, so a failure further down can never lose it.
+    const customerMsg = repo.addMessage(w.id, conv.id, { role: "customer", text: message, english: null, language: conv.language });
+    let result;
+    try {
+      result = await agent.handleMessage({
+        text: message, token: identity ? token : undefined, languageHint,
+        ctx: {
+          store: ctx.store.forWorkspace(w.id), cls: ctx.logSourceFor(w), jwtSecret: ctx.identitySecret(w), identityKey: ctx.identityVerify(w), trustedIdentity, roundTripThreshold: settings.escalationThreshold, tone: repo.getBusinessProfile(w.id).tone, playbooks: repo.listPlaybooks(w.id), rules: repo.getHandoffRules(w.id),
+          history, conversationId: conv.id, visitorId,
+          audit: ({ action, detail }) => repo.addAudit(w.id, { actorType: "customer", actorId: customerId, action, detail: test ? { ...detail, test: true } : detail }),
+        },
+      });
+    } catch (err) {
+      if (err instanceof HttpError) throw err;
+      // Model, translation or storage failed: the customer still gets an answer and a person gets a ticket.
+      repo.addAudit(w.id, { actorType: "system", action: "pipeline_error", detail: { conversationId: conv.id, error: err?.name || "Error", ...(test ? { test: true } : {}) } });
+      const lang = languageHint || conv.language || "en";
+      const ticket = ctx.store.forWorkspace(w.id).createTicket({ conversationId: conv.id, title: "Assistant could not process a message", userId: customerId, language: lang, customerMessage: message, replyEnglish: FALLBACK.handoff, status: "needs_human" });
+      result = {
+        verified: Boolean(identity), user: identity ? { id: customerId, name: customerName } : null, requiresAuth: false, needsHuman: true,
+        understanding: { language: lang, languageName: ctx.language.names[lang] || lang, english: message, intent: "other" },
+        reply: { language: "en", english: FALLBACK.handoff, text: FALLBACK.handoff }, roundTrip: null, evidence: null, rootCause: null,
+        ticketId: ticket.id, trace: [{ step: "error", ms: 0, error: err?.name || "Error" }],
+      };
+    }
 
     const lang = result.understanding.language;
-    repo.addMessage(w.id, conv.id, { role: "customer", text: message, english: result.understanding.english, language: lang, intent: result.understanding.intent, meta: { understanding: result.understanding } });
+    repo.updateMessage(w.id, customerMsg.id, { english: result.understanding.english, language: lang, intent: result.understanding.intent, meta: { understanding: result.understanding } });
     const held = Boolean(result.roundTrip?.reviewRecommended && settings.holdFlaggedReplies);
     const ai = repo.addMessage(w.id, conv.id, {
       role: "ai", text: result.reply.text, english: result.reply.english, language: lang, status: held ? "pending_review" : "sent",

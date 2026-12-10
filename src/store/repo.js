@@ -227,10 +227,12 @@ const createRepo = (db) => {
     const rows = q(`SELECT * FROM messages WHERE workspace_id = ? AND conversation_id = ? AND seq > ? ${sentOnly ? "AND status = 'sent'" : ""} ORDER BY seq ASC LIMIT ?`).all(need(ws), String(conversationId), after, clampLimit(limit, 200));
     return rows.map(toMessage);
   };
-  const updateMessage = (ws, id, { text, english, status }) => {
+  const updateMessage = (ws, id, { text, english, status, language, intent, meta }) => {
     const cur = getMessage(ws, id);
     if (!cur) return null;
-    q("UPDATE messages SET text = ?, text_english = ?, status = ? WHERE workspace_id = ? AND id = ?").run(text ?? cur.text, english === undefined ? cur.english : english, status ?? cur.status, ws, id);
+    q("UPDATE messages SET text = ?, text_english = ?, status = ?, language = ?, intent = ?, meta_json = ? WHERE workspace_id = ? AND id = ?").run(
+      text ?? cur.text, english === undefined ? cur.english : english, status ?? cur.status, language ?? cur.language, intent ?? cur.intent, meta === undefined ? json(cur.meta) : json(meta), need(ws), id
+    );
     return getMessage(ws, id);
   };
   const listPendingMessages = (ws) =>
