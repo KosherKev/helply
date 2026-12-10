@@ -21,6 +21,9 @@ const BEARER = /\bBearer\s+[A-Za-z0-9._~+/=-]{8,}/gi;
 const API_KEY = /\b(?:sk|pk|rk)_(?:live|test)_[A-Za-z0-9]{8,}\b|AIza[0-9A-Za-z_-]{20,}/g;
 // "token=abc123", "password: hunter2", "?api_key=...": secrets embedded in free text (error messages, URLs).
 const KV_SECRET = /\b(password|passwd|pwd|secret|client[_-]?secret|(?:access|refresh|auth|id|session|api)[_-]?token|token|api[_-]?key|apikey|authorization|pin|otp|cvv|cvc|ssn)(["']?\s*[:=]\s*["']?)(?!\[REDACTED\])[^\s"'&,;)]{3,}/gi;
+// Secrets typed in plain sentences: "my pin is 4821", "OTP 123456", "password is hunter2".
+const NL_CODE = /\b(pin|otp|cvv|cvc|passcode|verification code|one[- ]time (?:code|password))\b(\s*(?:is|was|na|:|=|-)?\s*)\d[\d -]{1,9}\d\b/gi;
+const NL_PASSWORD = /\b(password|passwd|passphrase)\b(\s*(?:is|was|:|=)\s*)(?=\S*\d)\S{4,}/gi;
 const EMAIL = /[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi;
 const GH_PHONE = /(?:\+?233|\b0)[\s-]?[235-9]\d[\s-]?\d{3}[\s-]?\d{4}\b/g;
 const CARD = /\b(?:\d[ -]?){12,18}\d\b/g;
@@ -46,16 +49,22 @@ const luhn = (digits) => {
   return sum % 10 === 0;
 };
 
-const scrubString = (input) => {
-  let s = String(input);
-  s = s
+/** Removes secrets and personal data from free text. No length cap: use for customer and agent messages. */
+const scrubText = (input) =>
+  String(input)
     .replace(JWT, "[jwt]")
     .replace(BEARER, "Bearer [REDACTED]")
     .replace(KV_SECRET, "$1$2[REDACTED]")
+    .replace(NL_CODE, "$1$2[REDACTED]")
+    .replace(NL_PASSWORD, "$1$2[REDACTED]")
     .replace(API_KEY, "[api-key]")
     .replace(EMAIL, "[email]")
     .replace(GH_PHONE, "[phone]")
     .replace(CARD, (m) => (luhn(m.replace(/\D/g, "")) ? "[card]" : m));
+
+/** Same, capped at 400 characters: for log fields and short strings. */
+const scrubString = (input) => {
+  const s = scrubText(input);
   return s.length > MAX_STR ? `${s.slice(0, MAX_STR)}…` : s;
 };
 
@@ -76,4 +85,4 @@ const redact = (value, depth = 0) => {
   return String(value);
 };
 
-module.exports = { redact, scrubString, isSensitiveKey };
+module.exports = { redact, scrubString, scrubText, isSensitiveKey };

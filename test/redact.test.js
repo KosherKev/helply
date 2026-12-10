@@ -64,3 +64,20 @@ test("language layer: Pidgin never calls Khaya (unsupported), other Ghanaian lan
   assert.deepEqual(await layer.fromEnglish("hello", "tw"), { text: "k:hello", provider: "khaya" });
   assert.equal(calls[0], "en-tw");
 });
+
+test("secrets typed in plain sentences are removed, ordinary numbers and words are kept", () => {
+  const { scrubText } = require("../src/logs/redact");
+  assert.equal(scrubText("my pin is 4821"), "my pin is [REDACTED]");
+  assert.equal(scrubText("OTP 123456 expired"), "OTP [REDACTED] expired");
+  assert.equal(scrubText("PIN: 4 8 2 1"), "PIN: [REDACTED]");
+  assert.equal(scrubText("my password is hunter2 ok"), "my password is [REDACTED] ok");
+  assert.equal(scrubText("call me on 0244123456"), "call me on [phone]");
+  for (const keep of ["error code 4001 on order 12345", "my password reset is not working", "I paid GHS 250 at 10:30", "pin the location please"]) assert.equal(scrubText(keep), keep);
+});
+
+test("scrubText has no length cap but scrubString keeps its 400 cap", () => {
+  const { scrubText, scrubString } = require("../src/logs/redact");
+  const long = "word ".repeat(200);
+  assert.equal(scrubText(long).length, long.length);
+  assert.ok(scrubString(long).length <= 401);
+});

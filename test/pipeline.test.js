@@ -50,3 +50,34 @@ test("a failure with no log source or no model output still keeps the message (a
     assert.equal(d.messages[0].text, "How long does delivery take?");
   } finally { await s.close(); }
 });
+
+test("secrets and contact details in a customer message never reach the model, the store or the ticket", async () => {
+  const seen = [];
+  const base = makeLlm({ understand });
+  const llm = { ...base, generate: async (a) => { seen.push(a.user); return base.generate(a); } };
+  const { s, owner, say } = await setup({ llm });
+  try {
+    const r = await say("my pin is 4821, call me on 0244123456 or ama@example.com. How long does delivery take?");
+    assert.equal(r.status, 200);
+    assert.ok(seen.length > 0);
+    for (const prompt of seen) assert.ok(!/4821|0244123456|ama@example\.com/.test(prompt), prompt);
+    const d = (await s.call(`/v1/conversations/${r.data.conversationId}`, { token: owner.token })).data;
+    assert.ok(!/4821|0244123456|ama@example\.com/.test(JSON.stringify(d)));
+    assert.match(d.messages[0].text, /\[REDACTED\].*\[phone\].*\[email\]/);
+    // a follow-up sees the scrubbed history only
+    seen.length = 0;
+    await say("and the price?", { conversationId: r.data.conversationId });
+    assert.ok(seen.every((p) => !/4821|0244123456/.test(p)));
+    for (const t of (await s.call("/v1/tickets", { token: owner.token })).data.data) assert.ok(!/4821|0244123456/.test(t.customerMessage));
+  } finally { await s.close(); }
+});
+
+test("a long customer message is stored whole, not cut at the log-field cap", async () => {
+  const { s, owner, say } = await setup();
+  try {
+    const msg = `${"Delivery question number one. ".repeat(30)}end`;
+    const r = await say(msg.slice(0, 900));
+    const d = (await s.call(`/v1/conversations/${r.data.conversationId}`, { token: owner.token })).data;
+    assert.equal(d.messages[0].text.length, msg.slice(0, 900).trim().length);
+  } finally { await s.close(); }
+});

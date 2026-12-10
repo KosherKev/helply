@@ -3,7 +3,7 @@
 const { HttpError } = require("../errors");
 const { verify } = require("../identity/token");
 const { similarity } = require("../language");
-const { scrubString } = require("../logs/redact");
+const { scrubString, scrubText } = require("../logs/redact");
 
 const TEAM_TEXT = "A team member is handling this conversation and will reply here.";
 const STATUSES = new Set(["ai", "needs_human", "human", "resolved"]);
@@ -125,7 +125,7 @@ module.exports = (ctx) => {
     } catch {
       /* text reply is still returned */
     }
-    res.json({ transcript, ...result, replyAudio });
+    res.json({ transcript: scrubText(transcript), ...result, replyAudio });
   }));
 
   // Customer polling for agent replies after a takeover (customer-side SSE is PLANNED).

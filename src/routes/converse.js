@@ -6,6 +6,7 @@
  */
 const { FALLBACK } = require("../agent/supportAgent");
 const { HttpError } = require("../errors");
+const { scrubText } = require("../logs/redact");
 
 const HOLD_TEXT = "A team member is checking this reply and will answer you shortly.";
 
@@ -14,7 +15,7 @@ module.exports = (ctx) => {
 
   /** Store the customer's message without any AI work (person is handling it, or the AI is paused/suppressed). */
   const storeOnly = (w, conv, message, { handoff = false } = {}) => {
-    const m = repo.addMessage(w.id, conv.id, { role: "customer", text: message, english: null, language: conv.language });
+    const m = repo.addMessage(w.id, conv.id, { role: "customer", text: scrubText(message), english: null, language: conv.language });
     if (handoff && conv.status !== "human") {
       const wasHandedOff = conv.handedOff;
       repo.updateConversation(w.id, conv.id, { status: "needs_human", handedOff: true });
@@ -25,9 +26,10 @@ module.exports = (ctx) => {
   };
 
   /** Run the full AI pipeline for one message and persist everything. */
-  const converse = async ({ workspace: w, identity, token, conv, message, languageHint, visitorId, test = false, trustedIdentity }) => {
+  const converse = async ({ workspace: w, identity, token, conv, message: rawMessage, languageHint, visitorId, test = false, trustedIdentity }) => {
     // A test run is real (real logs, real model) but never notifies anyone: no webhooks, SSE or review-queue noise.
     const notify = test ? () => {} : ctx.notify;
+    const message = scrubText(rawMessage);
     const customerId = identity?.claims.userId || null;
     const customerName = identity?.claims.name || null;
     const history = repo.listMessages(w.id, conv.id, { limit: 12, sentOnly: true }).map((m) => ({ role: m.role === "customer" ? "customer" : "assistant", text: m.english || m.text }));

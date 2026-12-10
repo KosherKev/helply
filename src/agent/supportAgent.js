@@ -6,7 +6,7 @@
  */
 const { verify } = require("../identity/token");
 const { buildEvidence } = require("../logs/evidence");
-const { scrubString } = require("../logs/redact");
+const { scrubString, scrubText } = require("../logs/redact");
 const { similarity } = require("../language");
 const { HttpError } = require("../errors");
 const P = require("./prompts");
@@ -122,7 +122,8 @@ const createSupportAgent = ({ config, llm, language, store, fetchImpl = fetch, n
     const trace = [];
     const mark = (step, detail = {}) => trace.push({ step, ms: now() - t0, ...detail });
 
-    const message = typeof text === "string" ? text.trim() : "";
+    // Invariant 4: nothing the customer typed reaches a model, translator or ticket before it is scrubbed.
+    const message = typeof text === "string" ? scrubText(text.trim()) : "";
     if (!message) throw new HttpError(400, "message_required", "A message is required");
     if (message.length > config.limits.maxMessageChars) throw new HttpError(400, "message_too_long", "Message is too long");
 
@@ -134,7 +135,7 @@ const createSupportAgent = ({ config, llm, language, store, fetchImpl = fetch, n
       : { ok: false, reason: "none" };
     mark("identity", { verified: identity.ok, ...(identity.ok ? {} : { reason: identity.reason }) });
 
-    const u = await understand(message, languageHint, (ctx.history || []).slice(-6));
+    const u = await understand(message, languageHint, (ctx.history || []).slice(-6).map((h) => ({ ...h, text: scrubText(h.text) })));
     mark("understand", { language: u.language, intent: u.intent, model: llm.model });
 
     let english = u.english;
