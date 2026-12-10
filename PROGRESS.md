@@ -6,11 +6,11 @@ Single source of truth for project state. Read top to bottom at the start of eve
 
 | Field | Value |
 |---|---|
-| Current phase | **Post-submission: building it into a product.** Feature audit done 2026-12-10 (`docs/FEATURES_AUDIT.md`). |
-| Blocking issues | F-01 to F-06 in `docs/FEATURES_AUDIT.md` (human replies never reach the customer, messages lost or unredacted, sign-up cannot go live in the UI, no persistent disk). |
-| Next action | Awaiting the user's go-ahead on the first batch: audit top 10 items 1 to 3. |
-| Repo state | `main`, clean after the audit commit; not pushed. |
-| Verified running | 2026-12-10: `npm test` 127/127; `npm audit --omit=dev` 0; `helplygh.online` and `api.helplygh.online/health` 200. No live model, Khaya or log run this session. |
+| Current phase | **Post-submission: building it into a product.** First audit batch fixed 2026-12-10 (`docs/FEATURES_AUDIT.md` section 8). |
+| Blocking issues | Open from the audit: F-02 needs ChatFlow to poll `/v1/relay/replies`; F-03 (no onboarding screens), F-06 (no persistent disk), F-12 to F-26. See the audit. |
+| Next action | Audit top 10 items 4 to 7: persistent storage, onboarding and business screens, handoff email and password-reset screens, lock down the public demo and cap spend. |
+| Repo state | `main`, clean after the fix commits; not pushed (a push redeploys Vercel). |
+| Verified running | 2026-12-10: `npm test` 141/141; web `tsc` + build and site `next build` clean; team reply shown in the demo chat in a real browser against `npm run dev:mock`. No live Gemma, Khaya or log run this session. |
 | Deadline | None (hackathon submission was 2026-10-28). |
 
 ## Reconciliation (2026-10-28, landing-page session)
@@ -166,6 +166,14 @@ This file said "not a git repository" and "28/28", but `git log` showed 9 commit
 - **The project continues past the hackathon** (user). Audited with the user's Feature-Completeness Auditor; findings and priority order live in `docs/FEATURES_AUDIT.md`.
 - **Resolved the merge conflict markers** committed in this file; both sides were real entries and are kept.
 
+### 2026-12-10 (first audit batch)
+- **Message first, then AI.** The customer's message is stored before any model work; if the pipeline throws, the customer gets the hand-over text and a ticket opens (`pipeline_error` audit event).
+- **Customer text is scrubbed on entry** (`scrubText`, uncapped) before the model, translator, store, ticket and gap. Phone numbers and emails typed by a customer are therefore replaced in transcripts too (invariant 4 wins over convenience).
+- **Greeting is its own intent**; small talk never opens a ticket. **A handoff stays a handoff** until a person resolves it.
+- **One ticket per problem per conversation** (same error code or path, or both plain hand-overs); follow-ups are ticket notes.
+- **Helply still never calls ChatFlow.** Replies written in Helply are exposed at `GET /v1/relay/replies`; ChatFlow polls it. Approving a held reply stamps `releasedAt` so the poll order is by release time.
+- **Tests that encoded old behaviour were changed on purpose:** `inbox counts and assignment` used "hello there" as an unanswerable question.
+
 ## Known Limitations
 
 1. ~~In-memory store.~~ Resolved: SQLite (`HELPLY_DB_PATH`, default `.data/helply.db` for `npm start`). Tests use `:memory:`.
@@ -213,6 +221,9 @@ This file said "not a git repository" and "28/28", but `git log` showed 9 commit
 
 48. Open findings from the 2026-12-10 audit are tracked as F-01 to F-26 in `docs/FEATURES_AUDIT.md`. ~~KL-9 (`userId` filter uncommitted in central-logging-service)~~: committed there as `f9af687`; whether the deployed instance has it is unchecked.
 
+49. F-02 is half done: ChatFlow has no code yet that calls `/v1/relay/replies`. The customer poll on the Vercel proxy shares one IP (KL-47), so 120 polls a minute is shared by every visitor; raise `ipLimiter` for that route or key it by conversation before real traffic.
+50. `next@16.4.3` in `site/` prints a known-vulnerability warning during build; upgrade it.
+
 ## Next Steps
 
 1. ~~`git init -b main`, first commit, record the real hash here (KL-16).~~ Done (`69e08d6`).
@@ -227,9 +238,16 @@ This file said "not a git repository" and "28/28", but `git log` showed 9 commit
 10. ~~Landing page~~ (built in `site/`, branch `landing-page`). Review and merge are the user's call; never merged by Claude.
 11. ~~Decide `/` routing (KL-19).~~ ~~Confirm `GITHUB_URL` (KL-20)~~; have `/demo` read `?q=` (KL-21). Set `CORS_ORIGIN` and `GEMMA_API_KEY`, then try the orb end to end (KL-30).
 12. Enable gzip/brotli on the static host and re-run Lighthouse mobile on the deployed URL.
-13. Work the top 10 in `docs/FEATURES_AUDIT.md`, starting with items 1 to 3.
+13. ~~Items 1 to 3 of the top 10~~ done 2026-12-10. Continue with items 4 to 10 of the top 10 in `docs/FEATURES_AUDIT.md`, starting with items 1 to 3.
 
 ## Changelog
+
+### 2026-12-10: first audit batch
+- **Built:** see Decisions "first audit batch". New tests in `test/pipeline.test.js` (model failure, redaction, history window and paging, greetings, sticky handoff, ticket reuse, team-reply poll) and `test/relay.test.js` (relay replies); `test/redact.test.js` gained plain-sentence secrets. Spec regenerated (`olderCursor`, `before`, `GET /v1/relay/replies`); `API_CONTRACT.md` and `CHATFLOW_INTEGRATION.md` updated first.
+- **Broke and fixed:** `quality.test.js` assumed a greeting needs a human (updated); a new schema name collided with the existing `RelayReply` (renamed `RelayAgentReply`); the web type-check I ran earlier checked nothing (`web/tsconfig.json` lists no files), `tsc -p tsconfig.app.json` is the real one.
+- **Not done:** F-02 on the ChatFlow side; the rest of the top 10.
+- **Processes:** the mock API and web dev server started for the browser check were stopped.
+- **Commits:** see `git log` from `f1c4ea3` (one per fix).
 
 ### 2026-12-10: feature audit
 - **Added:** `docs/FEATURES_AUDIT.md`. Reproduced F-04, F-05, F-07 to F-10 and F-17 against the real app with the test fakes (throwaway script outside the repo).

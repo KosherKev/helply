@@ -2,7 +2,7 @@
 
 Date: 2026-12-10. Code audited: `74020b0`. Method: the Feature-Completeness Auditor (frame, inventory, lenses, archetype maps).
 
-**How to read "Proof":** `run` = reproduced against the real app with the test fakes (no live model or log service). `code` = read in the source, not executed. Status of every row is `open`.
+**How to read "Proof":** `run` = reproduced against the real app with the test fakes (no live model or log service). `code` = read in the source, not executed. Status is `open` unless the row says fixed.
 
 ## 1. Frame
 
@@ -35,21 +35,21 @@ S0 blocker, S1 a real user gets stuck or loses trust, S2 should have, S3 polish.
 
 | ID | Feature | Gap | Proof | Smallest fix |
 |---|---|---|---|---|
-| F-01 | Human takeover | A team member's reply never reaches the customer. Neither `web/` nor `site/` calls `GET /v1/support/conversations/:id/messages`. Approved held replies are lost the same way | code | Poll that endpoint in the demo chat and the orb |
-| F-02 | ChatFlow relay | Replies written or approved in the Helply dashboard have no route back to ChatFlow (Helply never calls ChatFlow, and no webhook or poll carries them) | code | `reply.sent` webhook or a relay poll; or make the dashboard read-only for relayed chats |
+| ~~F-01~~ | Human takeover (**fixed 2026-12-10 (demo chat and landing chat poll for team replies)**) | A team member's reply never reaches the customer. Neither `web/` nor `site/` calls `GET /v1/support/conversations/:id/messages`. Approved held replies are lost the same way | code | Poll that endpoint in the demo chat and the orb |
+| F-02 | ChatFlow relay | Replies written or approved in the Helply dashboard have no route back to ChatFlow (Helply never calls ChatFlow, and no webhook or poll carries them) | code. **Helply side fixed 2026-12-10** (`GET /v1/relay/replies`); stays open until ChatFlow polls it | `reply.sent` webhook or a relay poll; or make the dashboard read-only for relayed chats |
 | F-03 | Sign-up to go-live | A new workspace starts paused. Going live needs a business profile and a test run, and the dashboard has no screen for either, nor an AI on/off switch. Self-serve sign-up cannot be completed in the UI | code | Onboarding page: business details, FAQ, test as customer, go live |
-| F-04 | Message handling | If the model fails while explaining logs, the API returns 500 and the customer's message is not stored: no ticket, no handoff | run | Save the message first; on any pipeline error, hand off |
-| F-05 | Redaction | The customer's own message goes to the model and into storage unredacted (a typed PIN did both). Breaks invariant 4 in `CLAUDE.md` | run | `scrubString` the message and history on entry; keep the Ghana phone and PIN patterns |
+| ~~F-04~~ | Message handling (**fixed 2026-12-10**) | If the model fails while explaining logs, the API returns 500 and the customer's message is not stored: no ticket, no handoff | run | Save the message first; on any pipeline error, hand off |
+| ~~F-05~~ | Redaction (**fixed 2026-12-10**) | The customer's own message goes to the model and into storage unredacted (a typed PIN did both). Breaks invariant 4 in `CLAUDE.md` | run | `scrubString` the message and history on entry; keep the Ghana phone and PIN patterns |
 | F-06 | Persistence | Per `PROGRESS.md`, the Render host has no persistent disk: real sign-ups and conversations vanish on restart | docs | Persistent disk, or Postgres behind `repo.js` |
 
 ### S1
 
 | ID | Feature | Gap | Proof | Smallest fix |
 |---|---|---|---|---|
-| F-07 | Conversation memory | The model gets the *oldest* 12 messages, not the latest. On turn 12 it saw questions 3 to 5 | run | Query newest N, then reverse |
-| F-08 | Transcript | Capped at 100 messages and never shows anything newer | run | Newest page plus cursor |
-| F-09 | Small talk | "hello" opens a `needs_human` ticket and counts as a knowledge gap | run | Answer greetings and thanks without handoff |
-| F-10 | Tickets | Every handed-off turn opens a new ticket: 12 from one chat | run | Reuse the conversation's open ticket |
+| ~~F-07~~ | Conversation memory (**fixed 2026-12-10**) | The model gets the *oldest* 12 messages, not the latest. On turn 12 it saw questions 3 to 5 | run | Query newest N, then reverse |
+| ~~F-08~~ | Transcript (**fixed 2026-12-10**) | Capped at 100 messages and never shows anything newer | run | Newest page plus cursor |
+| ~~F-09~~ | Small talk (**fixed 2026-12-10**) | "hello" opens a `needs_human` ticket and counts as a knowledge gap | run | Answer greetings and thanks without handoff |
+| ~~F-10~~ | Tickets (**fixed 2026-12-10**) | Every handed-off turn opens a new ticket: 12 from one chat | run | Reuse the conversation's open ticket |
 | F-11 | Issues | Grouping hashes the model's own wording, so one bug can split into many issues | code | Fingerprint on error code and path |
 | F-12 | Model or translation outage | A failed "understand" call is treated as an uncovered question. A failed translation sends English with no flag | code | Mark as degraded; flag for review |
 | F-13 | Team alerts | Nobody is told about a handoff unless the dashboard is open or a webhook is set up. `notifyEmail` is saved and never used | code | Email on `needs_human` through the existing mailer |
@@ -116,3 +116,15 @@ Ideas, not commitments. Each builds on something already in the code.
 - WhatsApp calling: deferred. Still out?
 - ChatFlow as the chat channel and human inbox: recommended in October, never confirmed. It decides how F-02 is fixed.
 - Product name "Helply" collides with an existing support product; flagged for review before a public launch.
+
+## 8. Fix log, 2026-12-10
+
+| Finding | What changed |
+|---|---|
+| F-04 | `converse` saves the customer's message first; any pipeline failure hands over with a ticket and a `pipeline_error` audit event |
+| F-05 | New `scrubText` (no length cap) plus plain-sentence PIN, OTP and password patterns; applied to the message, the history, stored text and the voice transcript. Trade-off: a phone number or email a customer types is also replaced, so agents do not see it in the transcript |
+| F-07, F-08 | AI context is the newest 12 messages; transcripts return the newest 100 with `olderCursor`; the dashboard has "Load earlier messages" |
+| F-09 | New `greeting` intent plus a plain-word check; no ticket, gap or hand-over. A conversation already waiting for a person now stays waiting after an AI turn (it used to flip back to `ai`) |
+| F-10 | One open ticket per problem per conversation; follow-ups become ticket notes; a resolved ticket is never reopened |
+| F-01 | Demo chat and landing chat poll every 5 s and show team replies labelled "Team member" |
+| F-02 | `GET /v1/relay/replies`; ChatFlow must poll it (see `docs/CHATFLOW_INTEGRATION.md`) |
