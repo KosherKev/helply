@@ -180,3 +180,41 @@ test("asking again about the same diagnosed failure joins its ticket; the ticket
     assert.equal((await s.call("/v1/issues", { token: owner.token })).data.data[0].count, 1);
   } finally { await s.close(); }
 });
+
+test("a team reply and an approved held reply both reach the customer's poll, and nothing else does", async () => {
+  const understandTw = (text) => ({ language: text.includes("[tw]") ? "tw" : "en", english: text.replace(/^\[tw\] /, ""), intent: "general_question", hints: {} });
+  const cls = makeCls([]);
+  const s = await boot({ overrides: { fetchImpl: cls.fetchImpl, llm: makeLlm({ understand: understandTw, kb: "Delivery takes 1 to 3 days." }), language: makeLanguage({ bad: true }) } });
+  try {
+    const owner = await s.register("Poll");
+    await s.call("/v1/knowledge", { method: "POST", token: owner.token, body: { title: "Delivery", text: "Delivery takes 1 to 3 working days within Accra." } });
+    await s.call("/v1/workspace", { method: "PATCH", token: owner.token, body: { settings: { holdFlaggedReplies: true } } });
+    const hdr = { "x-helply-public-key": owner.workspace.publicKey };
+    const poll = async (id) => (await s.call(`/v1/support/conversations/${id}/messages`, { headers: hdr })).data.messages;
+    const say = (message, extra = {}) => s.call("/v1/support/message", { method: "POST", body: { message, publicKey: owner.workspace.publicKey, ...extra } });
+
+    // the reply is held (the fake translator is unreliable), so the customer's poll shows nothing
+    const r = await say("[tw] how long does delivery take delivery");
+    assert.equal(r.data.held, true);
+    assert.deepEqual(await poll(r.data.conversationId), []);
+
+    // a person approves it: now it appears
+    const pending = (await s.call("/v1/replies/pending", { token: owner.token })).data.data;
+    assert.equal(pending.length, 1);
+    await s.call(`/v1/replies/${pending[0].id}/approve`, { method: "POST", token: owner.token, body: {} });
+    const afterApprove = await poll(r.data.conversationId);
+    assert.deepEqual(afterApprove.map((m) => m.id), [r.data.messageId]);
+
+    // a team member takes over and writes: the customer sees it, labelled as a person's message
+    await s.call(`/v1/conversations/${r.data.conversationId}/takeover`, { method: "POST", token: owner.token });
+    await s.call(`/v1/conversations/${r.data.conversationId}/messages`, { method: "POST", token: owner.token, body: { text: "We will call you today.", language: "customer" } });
+    const msgs = await poll(r.data.conversationId);
+    assert.deepEqual(msgs.map((m) => m.role), ["ai", "agent"]);
+    assert.equal(msgs[1].text, "We will call you today.");
+
+    // another visitor cannot read it
+    const other = await s.register("Other");
+    const stranger = await s.call(`/v1/support/conversations/${r.data.conversationId}/messages`, { headers: { "x-helply-public-key": other.workspace.publicKey } });
+    assert.equal(stranger.status, 404);
+  } finally { await s.close(); }
+});

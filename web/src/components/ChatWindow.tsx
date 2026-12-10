@@ -9,6 +9,7 @@ export function Bubble({ item, onSignIn }: { item: ChatItem; onSignIn?: () => vo
   return (
     <div className={cx('flex flex-col', mine ? 'items-end' : 'items-start')}>
       <div className={cx('max-w-[85%] whitespace-pre-wrap break-words rounded-[20px] px-3.5 py-2 text-[15px]', mine ? 'rounded-br-md bg-blue text-white' : 'rounded-bl-md border border-line bg-ice text-navy')}>
+        {!mine && item.human && <span className="mb-0.5 block text-xs font-semibold text-blue-700">Team member</span>}
         {item.text}
         {!mine && item.english && (
           <div className="mt-1.5">

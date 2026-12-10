@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Mic, X } from 'lucide-react'
 import { BRAND, DEMO_URL } from '@/lib/brand'
-import { api, API_URL, explain, type Capabilities, type SupportResponse } from '@/lib/api'
+import { api, ApiError, API_URL, explain, type Capabilities, type SupportResponse } from '@/lib/api'
 import { Turn } from './ui'
 
 const prompts = [
@@ -11,7 +11,8 @@ const prompts = [
   'How long does delivery take?',
 ]
 
-type Line = { from: 'you' | 'ai'; text: string; english?: string; note?: string }
+type Line = { from: 'you' | 'ai'; text: string; english?: string; note?: string; human?: boolean }
+type Polled = { id: string; role: string; text: string; english: string | null; language: string | null }
 
 /**
  * Emotion's AI assistant orb, as Helply's own support agent. It talks to the Helply API
@@ -31,6 +32,9 @@ export default function AiOrb() {
   const [who, setWho] = useState<string | null>(null)
   // The customer token stays in memory only, like the web demo.
   const session = useRef<{ token: string | null; conversationId?: string } | null>(null)
+  const [convId, setConvId] = useState<string | null>(null)
+  const seen = useRef(new Set<string>()) // message ids already shown
+  const sendingRef = useRef(false)
 
   useEffect(() => {
     const show = window.setTimeout(() => setTip(true), 5000)
@@ -54,6 +58,32 @@ export default function AiOrb() {
     document.addEventListener('keydown', onKey)
     return () => document.removeEventListener('keydown', onKey)
   }, [open])
+
+  useEffect(() => { sendingRef.current = sending }, [sending])
+
+  // A team member's reply (or one they approve) after the AI's turn reaches the visitor by polling.
+  useEffect(() => {
+    if (!convId || !API_URL) return
+    let stopped = false
+    let busy = false
+    const tick = async () => {
+      if (busy || stopped || sendingRef.current || document.hidden) return
+      busy = true
+      try {
+        const token = session.current?.token
+        const r = await api<{ messages: Polled[] }>(`/v1/support/conversations/${convId}/messages`, undefined, token ? { Authorization: `Bearer ${token}` } : undefined)
+        if (stopped || sendingRef.current) return
+        const fresh = r.messages.filter((m) => !seen.current.has(m.id))
+        if (!fresh.length) return
+        fresh.forEach((m) => seen.current.add(m.id))
+        setLines((l) => [...l, ...fresh.map((m): Line => ({ from: 'ai', text: m.text, english: m.language && m.language !== 'en' ? m.english ?? undefined : undefined, human: m.role === 'agent' }))])
+      } catch (e) {
+        if (e instanceof ApiError && e.status === 404) stopped = true
+      } finally { busy = false }
+    }
+    const h = window.setInterval(() => void tick(), 5000)
+    return () => { stopped = true; window.clearInterval(h) }
+  }, [convId])
 
   useEffect(() => { log.current?.scrollTo({ top: log.current.scrollHeight }) }, [lines, sending])
 
@@ -90,6 +120,8 @@ export default function AiOrb() {
       const s = await start()
       const r = await api<SupportResponse>('/v1/support/message', { message: msg, token: s.token ?? undefined, conversationId: s.conversationId })
       s.conversationId = r.conversationId
+      setConvId(r.conversationId)
+      if (!r.held) seen.current.add(r.messageId)
       const note = r.needsHuman ? 'A person on the team will follow up.' : r.requiresAuth ? 'Sign in to the shop so I can check your account.' : undefined
       setLines((l) => [...l, { from: 'ai', text: r.reply.text, english: r.reply.language !== 'en' ? r.reply.english : undefined, note }])
     } catch (e) {
@@ -121,7 +153,8 @@ export default function AiOrb() {
               <div ref={log} aria-live="polite" className="flex max-h-[42vh] max-w-xl flex-col gap-2 overflow-y-auto pr-1">
                 {lines.map((l, i) => (
                   <div key={i} className={`max-w-[85%] rounded-[14px] px-4 py-2.5 text-[15px] ${l.from === 'you' ? 'self-end bg-blue text-white' : 'self-start bg-white shadow-sm'}`}>
-                    <span className="sr-only">{l.from === 'you' ? 'You: ' : `${BRAND}: `}</span>
+                    <span className="sr-only">{l.from === 'you' ? 'You: ' : l.human ? 'Team member: ' : `${BRAND}: `}</span>
+                    {l.human && <span className="mb-0.5 block text-[12px] font-semibold text-blue">Team member</span>}
                     {l.text}
                     {l.english && <span className="mt-1 block text-[13px] text-mute">In English: {l.english}</span>}
                     {l.note && <span className="mt-1 block text-[13px] text-mute">{l.note}</span>}

@@ -15,13 +15,13 @@ export class ApiError extends Error {
   }
 }
 
-export async function api<T>(path: string, body?: unknown): Promise<T> {
+export async function api<T>(path: string, body?: unknown, headers?: Record<string, string>): Promise<T> {
   if (!API_URL) throw new ApiError(0, 'no_api', 'No API configured')
   let res: Response
   try {
     res = await fetch(`${API_URL}${path}`, {
       method: body === undefined ? 'GET' : 'POST',
-      headers: body === undefined ? undefined : { 'Content-Type': 'application/json' },
+      headers: body === undefined ? headers : { 'Content-Type': 'application/json', ...headers },
       body: body === undefined ? undefined : JSON.stringify(body),
     })
   } catch {
@@ -57,6 +57,8 @@ export type Capabilities = {
 
 export type SupportResponse = {
   conversationId: string
+  messageId: string
+  held?: boolean
   needsHuman: boolean
   requiresAuth: boolean
   understanding: { languageName: string }
