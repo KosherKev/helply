@@ -270,6 +270,30 @@ const createRepo = (db) => {
     );
     return getTicket(ws, id);
   };
+  /** Stable keys for "the same failure": the error code, or method + path + status when there is none. */
+  const failureKeys = (evidence) => new Set((evidence || []).map((l) => l?.error?.code || [l?.method, l?.path, l?.status].filter((x) => x !== null && x !== undefined).join(" ")).filter(Boolean));
+  /**
+   * One conversation, one open ticket per problem. A new turn joins the conversation's unresolved ticket when both are plain
+   * hand-overs, or both are diagnosed and cite the same failure. Anything else opens a new ticket.
+   * @returns {{ticket:object, created:boolean, escalated:boolean}} escalated = an existing ticket just moved to needs_human
+   */
+  const recordTicket = (ws, t) => {
+    need(ws);
+    const row = t.conversationId ? q("SELECT * FROM tickets WHERE workspace_id = ? AND conversation_id = ? AND status != 'resolved' ORDER BY seq DESC LIMIT 1").get(ws, String(t.conversationId)) : null;
+    if (row) {
+      const cur = toTicket(row);
+      const same = !cur.rootCause && !t.rootCause ? true : cur.rootCause && t.rootCause ? [...failureKeys(t.evidence)].some((k) => failureKeys(cur.evidence).has(k)) : false;
+      if (same) {
+        const escalated = t.status === "needs_human" && cur.status !== "needs_human";
+        q("UPDATE tickets SET status = ?, user_id = COALESCE(user_id, ?), reply_english = ?, root_cause_json = COALESCE(?, root_cause_json), evidence_json = CASE WHEN ? IS NULL THEN evidence_json ELSE ? END, updated_at = ? WHERE workspace_id = ? AND id = ?").run(
+          escalated ? "needs_human" : cur.status, t.userId || null, t.replyEnglish || cur.replyEnglish, json(t.rootCause), t.evidence?.length ? "x" : null, JSON.stringify(t.evidence || []), now(), ws, cur.id
+        );
+        if (t.customerMessage) addNote(ws, cur.id, { authorId: null, text: `Customer followed up: ${scrubString(t.customerMessage)}` });
+        return { ticket: getTicket(ws, cur.id), created: false, escalated };
+      }
+    }
+    return { ticket: createTicket(ws, t), created: true, escalated: false };
+  };
   const getTicket = (ws, id) => toTicket(q("SELECT * FROM tickets WHERE workspace_id = ? AND id = ?").get(need(ws), String(id)));
   const ticketIdsForConversation = (ws, conversationId) => q("SELECT id FROM tickets WHERE workspace_id = ? AND conversation_id = ? ORDER BY seq").all(need(ws), String(conversationId)).map((r) => r.id);
   const listTickets = (ws, { status, assigneeId, priority, language, q: text, limit, cursor } = {}) => {
@@ -810,7 +834,7 @@ const createRepo = (db) => {
     createSession, getSessionByHash, deleteSessionByHash,
     createApiKey, listApiKeys, getApiKeyByHash, touchApiKey, revokeApiKey,
     getLogSource, putLogSource,
-    createConversation, getConversation, bindConversationCustomer, updateConversation, listConversations, addMessage, getMessage, listMessages, messagePage, ticketIdsForConversation, updateMessage, listPendingMessages,
+    createConversation, getConversation, bindConversationCustomer, updateConversation, listConversations, addMessage, getMessage, listMessages, messagePage, ticketIdsForConversation, recordTicket, updateMessage, listPendingMessages,
     createTicket, getTicket, listTickets, updateTicket, addNote, listNotes,
     addKnowledge, listKnowledge, getKnowledge, updateKnowledge, reindexKnowledge, deleteKnowledge, retrieve,
     addAudit, listAudit,

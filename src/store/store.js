@@ -18,6 +18,11 @@ const scope = (repo, ws) => {
     listKnowledge: () => repo.listKnowledge(ws),
     deleteKnowledge: (id) => repo.deleteKnowledge(ws, id),
     createTicket: (t) => repo.createTicket(ws, t),
+    /** Joins the conversation's open ticket when it is the same problem. `_created` / `_escalated` tell the caller what happened. */
+    recordTicket: (t) => {
+      const r = repo.recordTicket(ws, t);
+      return { ...r.ticket, _created: r.created, _escalated: r.escalated };
+    },
     listTickets: ({ status } = {}) => repo.listTickets(ws, { status, limit: 100 }).data,
     getTicket: (id) => repo.getTicket(ws, id),
     updateTicket: (id, patch) => repo.updateTicket(ws, id, patch),

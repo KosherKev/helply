@@ -14,11 +14,21 @@ const P = require("./prompts");
 const FALLBACK = {
   handoff: "I will pass this to a team member, and they will reply as soon as they can.",
   signIn: "To look into your account, please sign in first, then ask me again.",
+  greeting: "Hello! How can I help you today?",
+  thanks: "You are welcome! Is there anything else I can help you with?",
   noEvidence: "I could not find anything in your recent activity that explains this. I have sent it to our team to check.",
   logsDown: "I cannot look at your account activity right now. I have sent this to our team to check.",
 };
-const INTENTS = new Set(["general_question", "account_issue", "human_request", "other"]);
+const INTENTS = new Set(["general_question", "account_issue", "human_request", "greeting", "other"]);
 const LANGS = new Set(["en", "tw", "gaa", "ee", "fat", "dag", "pcm"]);
+
+// A message that is only a greeting, thanks or goodbye gets a friendly reply, never a ticket or a hand-over.
+const GREETINGS = new Set(["hello", "hi", "hey", "hello there", "hi there", "hey there", "good morning", "good afternoon", "good evening", "how far", "maakye", "maaha", "maadwo", "akwaaba", "agoo"]);
+const THANKS = new Set(["thanks", "thank you", "thanks a lot", "thank you very much", "thank u", "ok thanks", "okay thanks", "ok thank you", "okay thank you", "medaase", "bye", "goodbye", "ok", "okay"]);
+const smallTalk = (text) => {
+  const t = String(text).toLowerCase().replace(/[^\p{L}\p{N}\s]/gu, " ").replace(/\s+/g, " ").trim();
+  return GREETINGS.has(t) ? "greeting" : THANKS.has(t) ? "thanks" : null;
+};
 
 const clamp01 = (n) => (Number.isFinite(Number(n)) ? Math.min(1, Math.max(0, Number(n))) : 0);
 const round2 = (n) => Math.round(n * 100) / 100;
@@ -48,7 +58,8 @@ const createSupportAgent = ({ config, llm, language, store, fetchImpl = fetch, n
       return {
         language: LANGS.has(j.language) ? j.language : fallback.language,
         english: typeof j.english === "string" && j.english.trim() ? j.english.trim().slice(0, 1200) : message,
-        intent: INTENTS.has(j.intent) ? j.intent : "general_question",
+        // The model may only call something a greeting when the whole message is short.
+        intent: INTENTS.has(j.intent) && (j.intent !== "greeting" || message.length <= 60) ? j.intent : "general_question",
         hints: j.hints && typeof j.hints === "object" ? j.hints : {},
       };
     } catch {
@@ -162,10 +173,14 @@ const createSupportAgent = ({ config, llm, language, store, fetchImpl = fetch, n
     const hitKeyword = (rules.keywords || []).find((k) => k && lowered.includes(String(k).toLowerCase()));
     const ruleHandoff = hitKeyword ? `keyword "${hitKeyword}"` : u.intent === "account_issue" && (rules.alwaysHandoffIntents || []).includes("account_issue") ? "account issues" : null;
 
-    if (u.intent === "human_request" || ruleHandoff) {
+    const talk = smallTalk(message) || smallTalk(english) || (u.intent === "greeting" ? "greeting" : null);
+    if (talk && !ruleHandoff) {
+      u.intent = "greeting";
+      replyEnglish = FALLBACK[talk];
+    } else if (u.intent === "human_request" || ruleHandoff) {
       replyEnglish = FALLBACK.handoff;
       needsHuman = true;
-      ticket = S.createTicket({ conversationId, title: ruleHandoff ? `Handoff rule: ${ruleHandoff}` : "Customer asked for a person", userId: identity.ok ? identity.claims.userId : null, language: u.language, customerMessage: english, replyEnglish, status: "needs_human" });
+      ticket = S.recordTicket({ conversationId, title: ruleHandoff ? `Handoff rule: ${ruleHandoff}` : "Customer asked for a person", userId: identity.ok ? identity.claims.userId : null, language: u.language, customerMessage: english, replyEnglish, status: "needs_human" });
     } else if (u.intent === "account_issue") {
       if (!identity.ok) {
         replyEnglish = FALLBACK.signIn;
@@ -192,11 +207,11 @@ const createSupportAgent = ({ config, llm, language, store, fetchImpl = fetch, n
         if (!ev) {
           replyEnglish = FALLBACK.logsDown;
           needsHuman = true;
-          ticket = S.createTicket({ conversationId, title: "Log lookup unavailable", userId: identity.claims.userId, language: u.language, customerMessage: english, replyEnglish, status: "needs_human" });
+          ticket = S.recordTicket({ conversationId, title: "Log lookup unavailable", userId: identity.claims.userId, language: u.language, customerMessage: english, replyEnglish, status: "needs_human" });
         } else if (!ev.lines.length) {
           replyEnglish = FALLBACK.noEvidence;
           needsHuman = true;
-          ticket = S.createTicket({ conversationId, title: "No matching activity found", userId: identity.claims.userId, language: u.language, customerMessage: english, replyEnglish, status: "needs_human" });
+          ticket = S.recordTicket({ conversationId, title: "No matching activity found", userId: identity.claims.userId, language: u.language, customerMessage: english, replyEnglish, status: "needs_human" });
         } else {
           const matches = matchPlaybooks(ctx.playbooks, ev.lines);
           const ex = await explainFromLogs(english, ev, ctx.tone, matches);
@@ -211,7 +226,7 @@ const createSupportAgent = ({ config, llm, language, store, fetchImpl = fetch, n
             rootCause = { summary: ex.rootCause, suggestedFix: ex.suggestedFix, citedLines: ex.citedLines, confidence: ex.confidence };
             replyEnglish = ex.customerReply;
             needsHuman = ex.needsHuman;
-            ticket = S.createTicket({ conversationId,
+            ticket = S.recordTicket({ conversationId,
               title: ex.rootCause.slice(0, 120),
               userId: identity.claims.userId,
               language: u.language,
@@ -224,7 +239,7 @@ const createSupportAgent = ({ config, llm, language, store, fetchImpl = fetch, n
           } else {
             replyEnglish = FALLBACK.noEvidence;
             needsHuman = true;
-            ticket = S.createTicket({ conversationId, title: "Logs did not explain the issue", userId: identity.claims.userId, language: u.language, customerMessage: english, replyEnglish, evidence: ev.lines.slice(0, 5), status: "needs_human" });
+            ticket = S.recordTicket({ conversationId, title: "Logs did not explain the issue", userId: identity.claims.userId, language: u.language, customerMessage: english, replyEnglish, evidence: ev.lines.slice(0, 5), status: "needs_human" });
           }
         }
       }
@@ -241,7 +256,7 @@ const createSupportAgent = ({ config, llm, language, store, fetchImpl = fetch, n
       } else {
         replyEnglish = FALLBACK.handoff;
         needsHuman = true;
-        ticket = S.createTicket({ conversationId, title: "Question not covered by the knowledge base", userId: identity.ok ? identity.claims.userId : null, language: u.language, customerMessage: english, replyEnglish, status: "needs_human" });
+        ticket = S.recordTicket({ conversationId, title: "Question not covered by the knowledge base", userId: identity.ok ? identity.claims.userId : null, language: u.language, customerMessage: english, replyEnglish, status: "needs_human" });
       }
     }
 
@@ -272,6 +287,8 @@ const createSupportAgent = ({ config, llm, language, store, fetchImpl = fetch, n
       evidence,
       rootCause,
       ticketId: ticket?.id || null,
+      ticketCreated: Boolean(ticket && ticket._created !== false),
+      ticketEscalated: Boolean(ticket?._escalated),
       trace,
     };
   };

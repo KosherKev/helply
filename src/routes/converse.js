@@ -51,12 +51,12 @@ module.exports = (ctx) => {
       // Model, translation or storage failed: the customer still gets an answer and a person gets a ticket.
       repo.addAudit(w.id, { actorType: "system", action: "pipeline_error", detail: { conversationId: conv.id, error: err?.name || "Error", ...(test ? { test: true } : {}) } });
       const lang = languageHint || conv.language || "en";
-      const ticket = ctx.store.forWorkspace(w.id).createTicket({ conversationId: conv.id, title: "Assistant could not process a message", userId: customerId, language: lang, customerMessage: message, replyEnglish: FALLBACK.handoff, status: "needs_human" });
+      const ticket = ctx.store.forWorkspace(w.id).recordTicket({ conversationId: conv.id, title: "Assistant could not process a message", userId: customerId, language: lang, customerMessage: message, replyEnglish: FALLBACK.handoff, status: "needs_human" });
       result = {
         verified: Boolean(identity), user: identity ? { id: customerId, name: customerName } : null, requiresAuth: false, needsHuman: true,
         understanding: { language: lang, languageName: ctx.language.names[lang] || lang, english: message, intent: "other" },
         reply: { language: "en", english: FALLBACK.handoff, text: FALLBACK.handoff }, roundTrip: null, evidence: null, rootCause: null,
-        ticketId: ticket.id, trace: [{ step: "error", ms: 0, error: err?.name || "Error" }],
+        ticketId: ticket.id, ticketCreated: ticket._created, ticketEscalated: ticket._escalated, trace: [{ step: "error", ms: 0, error: err?.name || "Error" }],
       };
     }
 
@@ -70,7 +70,7 @@ module.exports = (ctx) => {
     });
     const wasHandedOff = conv.handedOff;
     repo.updateConversation(w.id, conv.id, {
-      language: lang, status: result.needsHuman ? "needs_human" : "ai", handedOff: wasHandedOff || result.needsHuman,
+      language: lang, status: result.needsHuman || conv.status === "needs_human" ? "needs_human" : "ai", handedOff: wasHandedOff || result.needsHuman,
       firstResponseMs: conv.firstResponseMs ?? result.trace[result.trace.length - 1]?.ms ?? null, customerName: customerName || conv.customerName,
     });
 
@@ -80,8 +80,8 @@ module.exports = (ctx) => {
     }
     if (result.ticketId) {
       const t = repo.getTicket(w.id, result.ticketId);
-      notify(w.id, "ticket.created", { ticket: t });
-      if (t.status === "needs_human") notify(w.id, "ticket.needs_human", { ticket: t });
+      if (result.ticketCreated) notify(w.id, "ticket.created", { ticket: t });
+      if (t.status === "needs_human" && (result.ticketCreated || result.ticketEscalated)) notify(w.id, "ticket.needs_human", { ticket: t });
     }
     if (result.needsHuman && !wasHandedOff) notify(w.id, "conversation.handoff", { conversationId: conv.id, customerId });
     notify(w.id, "message.customer", { conversationId: conv.id });
@@ -89,7 +89,8 @@ module.exports = (ctx) => {
       notify(w.id, "reply.needs_review", { conversationId: conv.id, messageId: ai.id });
       result.reply = { language: "en", english: HOLD_TEXT, text: HOLD_TEXT };
     }
-    return { ...result, conversationId: conv.id, messageId: ai.id, handledBy: "ai", ...(held ? { held: true } : {}) };
+    const { ticketCreated, ticketEscalated, ...publicResult } = result; // eslint-disable-line no-unused-vars
+    return { ...publicResult, conversationId: conv.id, messageId: ai.id, handledBy: "ai", ...(held ? { held: true } : {}) };
   };
 
   return { converse, storeOnly, HANDOFF_TEXT: FALLBACK.handoff };

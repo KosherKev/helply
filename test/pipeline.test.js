@@ -113,3 +113,70 @@ test("the AI sees the latest messages and the transcript pages back from the new
     assert.ok(poll.data.messages.every((m) => m.role !== "customer"));
   } finally { await s.close(); }
 });
+
+test("a greeting or thanks gets a friendly reply: no ticket, no knowledge gap, no hand-over", async () => {
+  const { s, owner, say } = await setup();
+  try {
+    for (const text of ["hello", "Hi!", "Good morning", "thanks", "Medaase"]) {
+      const r = await say(text);
+      assert.equal(r.status, 200, text);
+      assert.equal(r.data.needsHuman, false, text);
+      assert.equal(r.data.ticketId, null, text);
+      assert.equal(r.data.understanding.intent, "greeting", text);
+    }
+    assert.equal((await s.call("/v1/tickets", { token: owner.token })).data.data.length, 0);
+    assert.equal((await s.call("/v1/knowledge-gaps", { token: owner.token })).data.data.length, 0);
+    // a real question that merely starts with a greeting is still a question
+    const q = await say("hello, do you ship to Tamale?");
+    assert.notEqual(q.data.understanding.intent, "greeting");
+    assert.equal(q.data.needsHuman, true);
+  } finally { await s.close(); }
+});
+
+test("a conversation waiting for a person stays waiting when the customer says thanks", async () => {
+  const { s, owner, say } = await setup();
+  try {
+    const first = await say("I want a person to talk to");
+    assert.equal(first.data.needsHuman, true);
+    await say("thanks", { conversationId: first.data.conversationId });
+    const d = (await s.call(`/v1/conversations/${first.data.conversationId}`, { token: owner.token })).data;
+    assert.equal(d.status, "needs_human");
+  } finally { await s.close(); }
+});
+
+test("one conversation, one ticket per problem: follow-ups join the open ticket, a different problem opens another", async () => {
+  const events = [];
+  const { s, owner, tokenFor, say } = await setup({ rows: [logRow("usr_ama"), logRow("usr_ama", { path: "/api/orders", error: { message: "order service down", code: "ORDER_DOWN" } })] });
+  s.app.locals.ctx.bus.subscribe(owner.ws, (e) => events.push(e.type));
+  try {
+    // anonymous customer asks things nobody can answer, three times
+    const a = await say("do you ship to Tamale");
+    await say("what about Kumasi", { conversationId: a.data.conversationId });
+    await say("and Takoradi?", { conversationId: a.data.conversationId });
+    const tickets = (await s.call("/v1/tickets", { token: owner.token })).data.data;
+    assert.equal(tickets.length, 1);
+    assert.equal(events.filter((e) => e === "ticket.created").length, 1);
+    const notes = (await s.call(`/v1/tickets/${tickets[0].id}`, { token: owner.token })).data.notes;
+    assert.equal(notes.length, 2);
+    assert.match(notes[0].text, /Customer followed up: what about Kumasi/);
+
+    // a resolved ticket is not reopened by a later, unrelated turn
+    await s.call(`/v1/tickets/${tickets[0].id}`, { method: "PATCH", token: owner.token, body: { status: "resolved" } });
+    await say("and Ho?", { conversationId: a.data.conversationId });
+    assert.equal((await s.call("/v1/tickets", { token: owner.token })).data.data.length, 2);
+    assert.equal((await s.call(`/v1/conversations/${a.data.conversationId}`, { token: owner.token })).data.ticketIds.length, 2);
+  } finally { await s.close(); }
+});
+
+test("asking again about the same diagnosed failure joins its ticket; the ticket count stays one", async () => {
+  const explain = () => ({ found: true, customer_reply: "Your payment timed out.", root_cause: "Gateway timeout calling the provider.", cited_lines: ["L1"], confidence: 0.9, suggested_fix: "Retry.", needs_human: false });
+  const { s, owner, tokenFor, say } = await setup({ llm: makeLlm({ understand, explain }) });
+  try {
+    const token = await tokenFor("usr_ama");
+    const a = await say("My MoMo payment failed", { token });
+    const b = await say("my momo payment is still failing", { token, conversationId: a.data.conversationId });
+    assert.equal(b.data.ticketId, a.data.ticketId);
+    assert.equal((await s.call("/v1/tickets", { token: owner.token })).data.data.length, 1);
+    assert.equal((await s.call("/v1/issues", { token: owner.token })).data.data[0].count, 1);
+  } finally { await s.close(); }
+});

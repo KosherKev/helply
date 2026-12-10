@@ -27,7 +27,7 @@ test("inbox counts and assignment", async () => {
   const { s, o, say } = await setup();
   try {
     await say("I want a person");
-    await say("hello there", null);
+    await say("do you deliver to Tamale", null);
     const agent = await s.addMember(o, "agent");
     let c = (await s.call("/v1/inbox/counts", { token: o.token })).data;
     assert.deepEqual([c.needsHuman, c.unassigned, c.mine], [2, 2, 0], "both messages need a person: no FAQ or document answers the second");
