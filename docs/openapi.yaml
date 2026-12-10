@@ -5001,6 +5001,51 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Error"
+  /v1/relay/replies:
+    get:
+      tags:
+        - Relay
+      summary: Replies people wrote or approved in Helply for this channel's chats (poll every few seconds; since is inclusive, de-duplicate by id)
+      operationId: get_v1_relay_replies
+      parameters:
+        - name: since
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+      security:
+        - relayAuth: []
+      x-min-role: relay
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RelayAgentReplies"
+        "401":
+          description: No or invalid credential
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: Role or scope not allowed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
   /v1/relay/config:
     get:
       tags:
@@ -7029,6 +7074,52 @@ components:
         - ticketId
         - held
         - suppressed
+    RelayAgentReply:
+      type: object
+      properties:
+        id:
+          type: string
+        externalConversationId:
+          type: string
+        role:
+          type: string
+          enum:
+            - agent
+            - ai
+        text:
+          type: string
+        english:
+          type:
+            - string
+            - "null"
+        language:
+          type:
+            - string
+            - "null"
+        sentAt:
+          type: string
+      required:
+        - id
+        - externalConversationId
+        - role
+        - text
+        - english
+        - language
+        - sentAt
+    RelayAgentReplies:
+      type: object
+      properties:
+        data:
+          type: array
+          items:
+            $ref: "#/components/schemas/RelayAgentReply"
+        cursor:
+          type:
+            - string
+            - "null"
+      required:
+        - data
+        - cursor
     RelayConfig:
       type: object
       properties:

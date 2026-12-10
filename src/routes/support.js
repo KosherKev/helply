@@ -253,7 +253,7 @@ module.exports = (ctx) => {
     const ws = ctx.wsOf(req);
     const m = loadPending(req);
     const edited = typeof req.body?.text === "string" && req.body.text.trim() ? scrubString(req.body.text.trim()).slice(0, config.limits.maxMessageChars) : undefined;
-    const out = repo.updateMessage(ws, m.id, { text: edited, status: "sent" });
+    const out = repo.updateMessage(ws, m.id, { text: edited, status: "sent", meta: { ...m.meta, releasedAt: new Date().toISOString() } }); // releasedAt: when the customer can first see it (relay pickup order)
     ctx.audit(req, "reply_approved", { messageId: m.id, edited: Boolean(edited) });
     res.json(out);
   });

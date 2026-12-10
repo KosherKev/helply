@@ -283,3 +283,66 @@ test("without a configured model the relay still suppresses cleanly, and says so
     assert.equal(r.data.error.code, "llm_not_configured");
   } finally { await s.close(); }
 });
+
+test("relay replies: what a person writes in Helply is handed to ChatFlow once, never mixed across customers or workspaces", async () => {
+  const { s, owner, relay, key, idToken, msg } = await setup();
+  try {
+    const replies = (q = "") => relay(`/v1/relay/replies${q}`, undefined, key, "GET");
+    const first = await msg({ identityToken: await idToken("usr_ama", "vis_1") });
+    const convA = first.data.conversationId;
+    assert.deepEqual((await replies()).data, { data: [], cursor: null });
+
+    // a person takes over in the Helply dashboard and writes
+    await s.call(`/v1/conversations/${convA}/takeover`, { method: "POST", token: owner.token });
+    await s.call(`/v1/conversations/${convA}/messages`, { method: "POST", token: owner.token, body: { text: "We have fixed it, please retry.", language: "customer" } });
+    const r = (await replies()).data;
+    assert.equal(r.data.length, 1);
+    assert.deepEqual([r.data[0].externalConversationId, r.data[0].role, r.data[0].text], ["cf_1", "agent", "We have fixed it, please retry."]);
+    assert.equal(r.cursor, r.data[0].sentAt);
+
+    // `since` is inclusive (de-duplicate by id); past it nothing is returned
+    assert.equal((await replies(`?since=${encodeURIComponent(r.cursor)}`)).data.data.length, 1);
+    assert.equal((await replies(`?since=${encodeURIComponent(new Date(Date.parse(r.cursor) + 1).toISOString())}`)).data.data.length, 0);
+    assert.equal((await replies("?since=not-a-date")).status, 400);
+
+    // an agent message that came FROM ChatFlow is not echoed back
+    await relay("/v1/relay/events", { externalConversationId: "cf_1", type: "agent_message", text: "Typed in ChatFlow" });
+    assert.equal((await replies()).data.data.length, 1);
+
+    // a different verified customer on the same ChatFlow chat starts a new conversation: the old customer's replies are not delivered
+    await msg({ identityToken: await idToken("usr_kofi", "vis_1") });
+    assert.equal((await replies()).data.data.length, 0);
+
+    // another workspace's key sees nothing of this one, and no key is refused
+    const o2 = await s.register("Beta");
+    const ch2 = await s.call("/v1/channels", { method: "POST", token: o2.token, body: { kind: "chatflow", label: "Site", externalId: "wid_B" } });
+    assert.equal((await relay("/v1/relay/replies", undefined, ch2.data.relayKey, "GET")).data.data.length, 0);
+    assert.equal((await relay("/v1/relay/replies", undefined, "nope", "GET")).status, 401);
+  } finally { await s.close(); }
+});
+
+test("relay replies: a held reply reaches ChatFlow only after a person approves it, at the time it was approved", async () => {
+  const understandTw = (text) => ({ language: "tw", english: text, intent: "general_question", hints: {} });
+  const cls = makeCls([]);
+  const s = await boot({ overrides: { fetchImpl: cls.fetchImpl, llm: makeLlm({ understand: understandTw, kb: "Delivery takes 1 to 3 days." }), language: makeLanguage({ bad: true }) } });
+  try {
+    const owner = await s.register("Held");
+    await s.call("/v1/knowledge", { method: "POST", token: owner.token, body: { title: "Delivery", text: "Delivery takes 1 to 3 working days within Accra." } });
+    await s.call("/v1/workspace", { method: "PATCH", token: owner.token, body: { settings: { holdFlaggedReplies: true } } });
+    const key = (await s.call("/v1/channels", { method: "POST", token: owner.token, body: { kind: "chatflow", label: "Web", externalId: "wid_H" } })).data.relayKey;
+    const sent = await s.call("/v1/relay/message", { method: "POST", token: key, body: { externalConversationId: "cf_h", externalVisitorId: "v", message: "how long does delivery take delivery" } });
+    assert.equal(sent.data.held, true);
+    const get = (q = "") => s.call(`/v1/relay/replies${q}`, { token: key });
+    assert.equal((await get()).data.data.length, 0);
+    const pending = (await s.call("/v1/replies/pending", { token: owner.token })).data.data;
+    await s.call(`/v1/replies/${pending[0].id}/approve`, { method: "POST", token: owner.token, body: { text: "Edited and approved reply" } });
+    const after = (await get()).data.data;
+    assert.deepEqual(after.map((x) => [x.role, x.text]), [["ai", "Edited and approved reply"]]);
+    // a rejected reply is never delivered
+    const second = await s.call("/v1/relay/message", { method: "POST", token: key, body: { externalConversationId: "cf_h2", externalVisitorId: "v2", message: "how long does delivery take delivery" } });
+    const p2 = (await s.call("/v1/replies/pending", { token: owner.token })).data.data;
+    await s.call(`/v1/replies/${p2[0].id}/reject`, { method: "POST", token: owner.token });
+    assert.equal((await get()).data.data.length, 1);
+    assert.ok(second.data.held);
+  } finally { await s.close(); }
+});

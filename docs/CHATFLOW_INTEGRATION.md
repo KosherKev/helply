@@ -60,6 +60,17 @@ Send `POST /v1/relay/events` (same key) with `{ externalConversationId, type }`:
 | `conversation_reopened` | Visitor writes again after close | Back to AI-eligible |
 Unknown `externalConversationId` returns `404`: the visitor has not sent a message through the relay yet.
 
+### Delivering replies written in Helply (new)
+When a person answers in the Helply dashboard (after taking over), or approves a held AI reply, ChatFlow must show it to the visitor. Helply never calls ChatFlow, so ChatFlow polls **one** endpoint for the whole channel, every 3 to 5 seconds while any visitor chat is open:
+```
+GET {baseUrl}/v1/relay/replies?since=<cursor>      Authorization: Bearer hr_live_...
+-> { "data": [{ "id", "externalConversationId", "role": "agent" | "ai", "text", "english", "language", "sentAt" }], "cursor": "<sentAt of the last item> | null" }
+```
+- Save each item in `externalConversationId` as an **agent-side message** (`isAi: false` for `agent`, `true` for `ai`, an approved held reply), then store `cursor` and send it as `since` next time. `since` is **inclusive**: skip ids you already saved. Start without `since` on first run (returns the oldest 100).
+- Messages that ChatFlow itself sent through `agent_message` are never returned. Replies for a chat that switched to a different verified customer are never returned (they belong to the previous customer).
+- It shares the relay rate limit (120 a minute per channel); one call every 3 seconds uses 20.
+- Until ChatFlow does this, replies written in Helply do **not** reach ChatFlow visitors. Agents who answer from ChatFlow's own inbox are unaffected.
+
 ## 6. Try it without ChatFlow
 Create a channel in Helply (or `POST /v1/channels` with a session token), then:
 ```bash
@@ -69,4 +80,4 @@ curl -X POST "$HELPLY/v1/relay/message" -H "Authorization: Bearer $RELAY_KEY" -H
 `npm run dev:mock` also serves example responses for each reply shape (`scripts/planned-fixtures.js`, `__relayVariants`), and `test/relay.test.js` is the executable specification of every rule above.
 
 ## 7. What Helply does not do (so ChatFlow must)
-Push replies to the visitor (ChatFlow does, from the response), email or push-notify agents, run ChatFlow's plan and credit rules, store any visitor name/email/phone (none is ever sent), and retry failed calls (ChatFlow decides).
+Push replies to the visitor (ChatFlow does, from the response and from `GET /v1/relay/replies`), email or push-notify agents, run ChatFlow's plan and credit rules, store any visitor name/email/phone (none is ever sent), and retry failed calls (ChatFlow decides).

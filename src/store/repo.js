@@ -728,6 +728,23 @@ const createRepo = (db) => {
   const deleteSite = (ws, id) => { clearSiteDocs(ws, id); return q("DELETE FROM knowledge_sites WHERE workspace_id = ? AND id = ?").run(need(ws), String(id)).changes > 0; };
 
   // ── channels (ChatFlow) ───────────────────────────────────────────────
+  /**
+   * Replies a person wrote or approved in Helply for conversations linked to this channel, oldest first, for ChatFlow to deliver.
+   * `since` is inclusive (ChatFlow de-duplicates by id). Only the conversation each external id CURRENTLY links to is read, so a chat
+   * that switched to another verified customer never delivers the previous customer's replies.
+   */
+  const listRelayReplies = (ws, channelId, { since = null, limit = 100 } = {}) => {
+    const at = "COALESCE(json_extract(m.meta_json, '$.releasedAt'), m.created_at)";
+    const rows = q(
+      `SELECT m.*, cc.external_conversation_id AS ext, ${at} AS sent_at
+       FROM channel_conversations cc JOIN messages m ON m.workspace_id = cc.workspace_id AND m.conversation_id = cc.conversation_id
+       WHERE cc.workspace_id = ? AND cc.channel_id = ? AND m.status = 'sent'
+         AND ((m.role = 'agent' AND COALESCE(json_extract(m.meta_json, '$.source'), '') != 'chatflow') OR (m.role = 'ai' AND json_extract(m.meta_json, '$.releasedAt') IS NOT NULL))
+         AND ${at} >= ?
+       ORDER BY sent_at, m.seq LIMIT ?`
+    ).all(need(ws), String(channelId), since || "0000", clampLimit(limit, 100));
+    return rows.map((r) => ({ id: r.id, externalConversationId: r.ext, role: r.role, text: r.text, english: r.text_english, language: r.language, sentAt: r.sent_at }));
+  };
   const toChannel = (r) => r && { id: r.id, kind: r.kind, label: r.label, externalId: r.external_id, status: r.status, lastSeenAt: r.last_seen_at, keyPrefix: r.key_prefix, createdAt: r.created_at };
   const createChannel = (ws, { kind, label, externalId, keyHash, keyPrefix }) => {
     const id = newId("ch");
@@ -834,7 +851,7 @@ const createRepo = (db) => {
     createSession, getSessionByHash, deleteSessionByHash,
     createApiKey, listApiKeys, getApiKeyByHash, touchApiKey, revokeApiKey,
     getLogSource, putLogSource,
-    createConversation, getConversation, bindConversationCustomer, updateConversation, listConversations, addMessage, getMessage, listMessages, messagePage, ticketIdsForConversation, recordTicket, updateMessage, listPendingMessages,
+    createConversation, getConversation, bindConversationCustomer, updateConversation, listConversations, addMessage, getMessage, listMessages, messagePage, ticketIdsForConversation, recordTicket, listRelayReplies, updateMessage, listPendingMessages,
     createTicket, getTicket, listTickets, updateTicket, addNote, listNotes,
     addKnowledge, listKnowledge, getKnowledge, updateKnowledge, reindexKnowledge, deleteKnowledge, retrieve,
     addAudit, listAudit,

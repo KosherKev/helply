@@ -187,6 +187,15 @@ module.exports = (ctx) => {
     res.json({ ok: true });
   });
 
+  /** What people wrote in Helply for this channel's chats since `since`; ChatFlow shows each as an agent message. */
+  route("get", "/v1/relay/replies", ...relayGuards, (req, res) => {
+    const since = typeof req.query.since === "string" && !Number.isNaN(Date.parse(req.query.since)) ? new Date(req.query.since).toISOString() : null;
+    if (req.query.since !== undefined && !since) throw new HttpError(400, "invalid_request", "since must be an ISO date-time");
+    repo.touchChannel(req.relay.workspaceId, req.relay.channelId);
+    const data = repo.listRelayReplies(req.relay.workspaceId, req.relay.channelId, { since, limit: req.query.limit });
+    res.json({ data, cursor: data.length ? data[data.length - 1].sentAt : null });
+  });
+
   route("post", "/v1/relay/identify", ...relayGuards, (req, res) => {
     const b = req.body || {};
     const extVisitor = idField(b.externalVisitorId, "externalVisitorId");
