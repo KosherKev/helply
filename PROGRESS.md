@@ -7,10 +7,10 @@ Single source of truth for project state. Read top to bottom at the start of eve
 | Field | Value |
 |---|---|
 | Current phase | **Post-submission: building it into a product.** First audit batch fixed 2026-12-10 (`docs/FEATURES_AUDIT.md` section 8). Storage moved behind an async driver with a Postgres backend 2026-12-11 (branch `claude/postgres-store-c15da9`, not merged). |
-| Blocking issues | The demo lockdown and daily AI limit are committed (`a1ec5ca`) but **not pushed**, so the live demo is still open. Also open: F-02 (ChatFlow poller), F-12 to F-14, F-17 to F-26. |
-| Next action | Push `main`; then check the live demo refuses a settings change, look over the demo workspace for anything strangers added (KL-59), confirm Render and Neon share a region, review ChatFlow branch `feat/helply-events-visitor-id`. |
-| Repo state | `main` ahead of `origin/main` (last pushed `3e5e33c`); lockdown commit `a1ec5ca`. |
-| Verified running | 2026-12-11: `npm test` 155 pass, 3 skipped; `npm run test:pg` (local Postgres) 158/158; refusal message seen in the dashboard against the mock server. The live site has not been checked with this change. |
+| Blocking issues | Demo lockdown pushed but **not yet confirmed on the live site** (needs a signed-in check). Open: F-02 (ChatFlow poller), F-12 to F-14, F-17 to F-26. |
+| Next action | Sign in as the demo owner on the live site and save Business details: it should be refused. Look over the demo workspace for anything strangers added (KL-59); confirm Render and Neon share a region; review ChatFlow branch `feat/helply-events-visitor-id`. |
+| Repo state | `main` pushed at `c1fc99f`; this note is a local commit on top. |
+| Verified running | 2026-12-11 after the push: live `/health` is ok and `durable`, `/v1/config` shows demo mode and sign-up on, Vercel succeeded. The new Render code and the lockdown were not observable from outside (a console key is set, so anonymous writes return 401 either way). |
 | Deadline | None (hackathon submission was 2026-10-28). |
 
 ## Reconciliation (2026-10-28, landing-page session)
@@ -275,6 +275,10 @@ This file said "not a git repository" and "28/28", but `git log` showed 9 commit
 13. ~~Items 1 to 3 of the top 10~~ done 2026-12-10. Continue with items 4 to 10 of the top 10 in `docs/FEATURES_AUDIT.md`, starting with items 1 to 3.
 
 ## Changelog
+
+### 2026-12-11 (push of the lockdown)
+- **Done:** pushed `3e5e33c..c1fc99f` after checking the outgoing commits for secrets.
+- **Not verified:** that Render is running the new code; GitHub shows no Render deploy status.
 
 ### 2026-12-11 (demo lockdown and AI limit)
 - **Built:** read-only demo workspace (`guard` in `src/auth/auth.js`), `src/budget.js` with migration `006_ai_usage` / `postgres/002_ai_usage`, `DISABLE_SIGNUP`, `test/lockdown.test.js`.
