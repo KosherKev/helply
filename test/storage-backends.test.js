@@ -143,3 +143,11 @@ test("postgres: several instances migrating at once all succeed, and no advisory
     await Promise.all(drivers.map((d) => d.close()));
   }
 });
+
+test("postgres: a distant database is given more than Node's 250 ms per address to connect", async () => {
+  const net = require("node:net");
+  const { postgresDriver } = require("../src/db/postgres");
+  net.setDefaultAutoSelectFamilyAttemptTimeout(250);
+  await postgresDriver({ url: "postgres://127.0.0.1:1/none" }).close(); // never connects
+  assert.ok(net.getDefaultAutoSelectFamilyAttemptTimeout() >= 5000);
+});

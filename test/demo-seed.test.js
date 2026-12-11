@@ -25,7 +25,7 @@ test("demo data seeds once into an empty workspace and fills the dashboard", asy
 test("the seeded demo data is visible through the real API for the demo owner", async () => {
   const s = await boot({ env: { DEMO_MODE: "true" } });
   try {
-    seedDemoData({ repo: s.repo, workspaceId: DEFAULT_WORKSPACE_ID });
+    await seedDemoData({ repo: s.repo, workspaceId: DEFAULT_WORKSPACE_ID });
     const t = (await s.call("/v1/auth/login", { method: "POST", body: { email: "owner@kwikpay.demo", password: "helply-demo-pass" } })).data.session;
     assert.equal((await s.call("/v1/conversations", { token: t })).data.data.length, 2);
     const ob = (await s.call("/v1/onboarding", { token: t })).data;

@@ -5,12 +5,23 @@
  * `schema` puts everything in one schema (tests use a throwaway one per store); production leaves it unset (public).
  */
 const fs = require("node:fs");
+const net = require("node:net");
 const path = require("node:path");
 const { Pool, types } = require("pg");
 
 // int8 (COUNT, SUM, bigserial) and numeric (AVG) arrive as strings by default; the repository expects numbers like SQLite gives.
 types.setTypeParser(20, (v) => Number(v));
 types.setTypeParser(1700, (v) => Number(v));
+
+/**
+ * Node gives each resolved address only 250 ms to connect before trying the next ("happy eyeballs"). A database in another region
+ * (or a busy small instance) can need longer than that for the TCP handshake, and then every address "times out" and the query fails
+ * with an empty AggregateError. Raise the process-wide limit; `connectionTimeoutMillis` still bounds the whole attempt.
+ */
+const ADDRESS_ATTEMPT_MS = 5000;
+const patientConnect = () => {
+  if (net.getDefaultAutoSelectFamilyAttemptTimeout?.() < ADDRESS_ATTEMPT_MS) net.setDefaultAutoSelectFamilyAttemptTimeout(ADDRESS_ATTEMPT_MS);
+};
 
 const PG_MIGRATIONS_DIR = path.join(__dirname, "..", "..", "migrations", "postgres");
 
@@ -33,6 +44,7 @@ const poolConfig = ({ url, schema = null, max = 5 }) => ({
 
 const postgresDriver = ({ url, schema = null, max, poolOptions = {} }) => {
   if (schema && !/^[a-z_][a-z0-9_]*$/.test(schema)) throw new Error("invalid schema name");
+  patientConnect();
   const pool = new Pool({ ...poolConfig({ url, schema, max }), ...poolOptions });
   pool.on("error", (e) => console.warn(`[helply] postgres pool error: ${e.message}`)); // idle clients can be dropped by the server (Neon scales to zero)
   const run = (c) => ({
