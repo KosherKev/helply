@@ -7,10 +7,10 @@ Single source of truth for project state. Read top to bottom at the start of eve
 | Field | Value |
 |---|---|
 | Current phase | **Post-submission: building it into a product.** First audit batch fixed 2026-12-10 (`docs/FEATURES_AUDIT.md` section 8). Storage moved behind an async driver with a Postgres backend 2026-12-11 (branch `claude/postgres-store-c15da9`, not merged). |
-| Blocking issues | Demo lockdown pushed but **not yet confirmed on the live site** (needs a signed-in check). Open: F-02 (ChatFlow poller), F-12 to F-14, F-17 to F-26. |
+| Blocking issues | Demo lockdown is **live and confirmed** (2026-12-11: saving Business details as the demo owner is refused with the shared-demo message). Open: F-02 (ChatFlow poller), F-12 to F-14, F-17 to F-26. |
 | Next action | Sign in as the demo owner on the live site and save Business details: it should be refused. Look over the demo workspace for anything strangers added (KL-59); confirm Render and Neon share a region; review ChatFlow branch `feat/helply-events-visitor-id`. |
 | Repo state | `main` pushed at `c1fc99f`; this note is a local commit on top. |
-| Verified running | 2026-12-11 after the push: live `/health` is ok and `durable`, `/v1/config` shows demo mode and sign-up on, Vercel succeeded. The new Render code and the lockdown were not observable from outside (a console key is set, so anonymous writes return 401 either way). |
+| Verified running | 2026-12-11 after the push: live `/health` is ok and `durable`, `/v1/config` shows demo mode and sign-up on, Vercel succeeded. The lockdown was then confirmed by a signed-in check on the live demo (read-only error shown). Before that, it was not observable from outside (a console key is set, so anonymous writes return 401 either way). |
 | Deadline | None (hackathon submission was 2026-10-28). |
 
 ## Reconciliation (2026-10-28, landing-page session)
