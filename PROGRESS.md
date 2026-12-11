@@ -6,11 +6,11 @@ Single source of truth for project state. Read top to bottom at the start of eve
 
 | Field | Value |
 |---|---|
-| Current phase | **Post-submission: building it into a product.** First audit batch fixed 2026-12-10 (`docs/FEATURES_AUDIT.md` section 8). |
-| Blocking issues | **The live Render API still wipes data on restart until a Disk is attached** (paid plan; see `render.yaml`). Also open: F-02 needs ChatFlow to poll `/v1/relay/replies`; F-12 to F-26. |
-| Next action | Attach the Render Disk and set `HELPLY_DB_DURABLE=true`; then handoff email and password-reset screens (F-13, F-14), lock down the public demo and cap spend (F-15, F-16). |
+| Current phase | **Post-submission: building it into a product.** First audit batch fixed 2026-12-10 (`docs/FEATURES_AUDIT.md` section 8). Storage moved behind an async driver with a Postgres backend 2026-12-11 (branch `claude/postgres-store-c15da9`, not merged). |
+| Blocking issues | **The live Render API still wipes data on restart until `DATABASE_URL` points at a Neon database** (code is ready; needs the user's connection string, then the cutover in `docs/DEPLOY.md` "Storage"). Also open: F-02 needs ChatFlow to poll `/v1/relay/replies`; F-12 to F-26. |
+| Next action | Create the Neon database, set `DATABASE_URL` on Render, merge the Postgres branch, redeploy, copy data if wanted; then handoff email and password-reset screens (F-13, F-14), lock down the public demo and cap spend (F-15, F-16). |
 | Repo state | `main`, clean after the fix commits; not pushed (a push redeploys Vercel). |
-| Verified running | 2026-12-11: `npm test` 143/143; backup script run against a temp database. Not verified: a real Render Disk (none attached). |
+| Verified running | 2026-12-11: `npm test` 147 pass (2 Postgres-only skipped) on SQLite; `npm run test:pg` 149/149 on local Postgres 16; API booted on Postgres (`/health` durable, demo seed written). Not verified: a real Neon database. |
 | Deadline | None (hackathon submission was 2026-10-28). |
 
 ## Reconciliation (2026-10-28, landing-page session)
@@ -166,6 +166,17 @@ This file said "not a git repository" and "28/28", but `git log` showed 9 commit
 - **The project continues past the hackathon** (user). Audited with the user's Feature-Completeness Auditor; findings and priority order live in `docs/FEATURES_AUDIT.md`.
 - **Resolved the merge conflict markers** committed in this file; both sides were real entries and are kept.
 
+### 2026-12-11 (Postgres)
+- **User decision: no paid Render Disk; use Neon Postgres.** The data layer is now async and runs on SQLite or Postgres.
+- **One repository, two drivers, not two repositories.** `src/store/repo.js` is written once against a small async driver (`all/get/run/tx` with `?` placeholders, plus `jsonText`, `groupConcat`, `isUniqueViolation`); `src/db/sqlite.js` and `src/db/postgres.js` implement it. SQL is the common subset (ISO text timestamps, 0/1 flags, JSON as text) so behaviour cannot drift between backends, and every test runs on both. Postgres differences are handled in the driver: `?` to `$n`, `LIKE` to `ILIKE`, int8 and numeric parsed to numbers, `json_extract` to `::jsonb ->>`, `GROUP_CONCAT` to `string_agg`.
+- **Backend choice:** `DATABASE_URL` (Postgres) else `HELPLY_DB_PATH` (SQLite) else in-memory SQLite. `HELPLY_TEST_DATABASE_URL` swaps the in-memory default for a throwaway schema per store (`npm run test:pg`, `scripts/pg-suite.js`). Postgres is `durable` in `/health`.
+- **`pg` is the second runtime dependency** (loaded only when `DATABASE_URL` is set). `CLAUDE.md` and `docs/ARCHITECTURE.md` say so.
+- **Schemas:** `migrations/postgres/001_schema.sql` folds SQLite 001 to 005 together. New schema changes must go in both directories; `test/storage-backends.test.js` compares tables and columns and fails on drift (Postgres run only).
+- **Concurrency is real now.** Ticket ids (`T-0001`) are `MAX+1`; they queue per workspace in-process and retry on the unique constraint across processes. Multi-statement erasure uses `driver.tx` (SQLite serialises other statements while a transaction is open).
+- **Express 4 and promises:** `route()` wraps every handler so a rejected promise reaches the error handler (`asyncSafe`).
+- **Row-level security: evaluated, not enabled.** Reasons in `docs/ARCHITECTURE.md` (pooled/Neon transaction-mode connections, legitimately cross-workspace credential lookups, SQLite parity). Scope in the query plus the per-row re-check stay the guards; the isolation matrix passes on Postgres.
+- **Tests that encoded sync behaviour were changed on purpose:** repo calls are awaited; "throws without a workspace id" became `assert.rejects`; raw `repo.db.prepare` became `repo.driver.all/get/run`.
+
 ### 2026-12-10 (first audit batch)
 - **Message first, then AI.** The customer's message is stored before any model work; if the pipeline throws, the customer gets the hand-over text and a ticket opens (`pipeline_error` audit event).
 - **Customer text is scrubbed on entry** (`scrubText`, uncapped) before the model, translator, store, ticket and gap. Phone numbers and emails typed by a customer are therefore replaced in transcripts too (invariant 4 wins over convenience).
@@ -217,7 +228,7 @@ This file said "not a git repository" and "28/28", but `git log` showed 9 commit
 
 46. Deployment is untested end to end (images unbuilt, no server). First `docker compose up` may need small fixes. No CSP header, single API process (do not scale out: in-memory rate limits/events), SQLite only.
 
-47. On the Vercel+Render pair every visitor reaches the API from the proxy, so per-IP rate limits may share one address; `TRUST_PROXY` needs the real hop count measured on the live service. Cold-start seeding restores demo data only: workspaces registered by visitors are lost on restart until the API gets a persistent disk or Postgres.
+47. ~~Workspaces registered by visitors are lost on restart~~ resolved in code by Postgres (`DATABASE_URL`; cutover pending the Neon string). On the Vercel+Render pair every visitor reaches the API from the proxy, so per-IP rate limits may share one address; `TRUST_PROXY` needs the real hop count measured on the live service. Cold-start seeding restores demo data only: workspaces registered by visitors are lost on restart until the API gets a persistent disk or Postgres.
 
 48. Open findings from the 2026-12-10 audit are tracked as F-01 to F-26 in `docs/FEATURES_AUDIT.md`. ~~KL-9 (`userId` filter uncommitted in central-logging-service)~~: committed there as `f9af687`; whether the deployed instance has it is unchecked.
 
@@ -226,6 +237,10 @@ This file said "not a git repository" and "28/28", but `git log` showed 9 commit
 
 51. The dashboard has no automated UI tests; the setup screens were checked by hand in a browser only.
 
+53. Neon free tier suspends an idle database and limits compute and storage; the first request after a pause is slow and the pool reconnects. Watch connection counts if the API ever scales out (pool max is 10 per process).
+54. Postgres row-level security is not enabled (see Decisions 2026-12-11). Sketch if wanted: a role without table ownership, `ALTER TABLE ... ENABLE ROW LEVEL SECURITY` plus `USING (workspace_id = current_setting('app.workspace_id'))` per tenant table, `SET LOCAL app.workspace_id` inside a transaction per request, and a separate privileged path for the credential lookups.
+55. The SQLite to Postgres copy script was tested on a scratch database and on a small real SQLite file, never on the production data. Run it with `--dry-run` first. Ephemeral Render data cannot be copied anyway (it is already gone); the copy matters for a self-hosted SQLite file.
+56. Postgres backups need `pg_dump` on the host running `scripts/backup.js` (the API itself does not back up Postgres; Neon point-in-time restore does).
 52. Backups live on the same disk as the database, so they do not protect against losing the disk. Copy them off the host.
 
 ## Next Steps
@@ -242,9 +257,17 @@ This file said "not a git repository" and "28/28", but `git log` showed 9 commit
 10. ~~Landing page~~ (built in `site/`, branch `landing-page`). Review and merge are the user's call; never merged by Claude.
 11. ~~Decide `/` routing (KL-19).~~ ~~Confirm `GITHUB_URL` (KL-20)~~; have `/demo` read `?q=` (KL-21). Set `CORS_ORIGIN` and `GEMMA_API_KEY`, then try the orb end to end (KL-30).
 12. Enable gzip/brotli on the static host and re-run Lighthouse mobile on the deployed URL.
+14. **Neon cutover (needs the user):** create a Neon project, set `DATABASE_URL` on the Render service (and `HELPLY_ENCRYPTION_KEY`, `HELPLY_JWT_SECRET`, which must stay fixed), merge `claude/postgres-store-c15da9`, redeploy, check `/health` says `durable`. Optional data copy: `docs/DEPLOY.md` "Storage".
 13. ~~Items 1 to 3 of the top 10~~ done 2026-12-10. Continue with items 4 to 10 of the top 10 in `docs/FEATURES_AUDIT.md`, starting with items 1 to 3.
 
 ## Changelog
+
+### 2026-12-11: SQLite to Postgres (async store)
+- **Built:** async repository over a driver interface (`6f0fe19`: all callers, routes, agent and ~143 tests converted to `await`); Postgres driver, schema, `DATABASE_URL` selection, test:pg runner and cross-backend tests (`47aaeec`); one-off copy script `scripts/migrate-sqlite-to-postgres.js` (`7e6aab5`); `pg_dump` backups and `/health` durable for Postgres (`3d5c5b6`); docs, `.env.example`, `render.yaml` on the free plan (`5e6c4db`).
+- **Broke and fixed:** the SQLite run hid un-awaited writes (SQLite runs synchronously underneath), the Postgres run exposed four multi-line `q(...).run()` chains and the chunk insert that were not awaited; Postgres `LIKE` is case-sensitive (now `ILIKE`); a correlated subquery needed `workspace_id` in `GROUP BY`; the first Postgres runs failed intermittently because `scripts/test-pg.js` was itself picked up by `node --test` and dropped the test schemas mid-run (renamed `pg-suite.js`); test server start now awaits `ready`.
+- **Verified:** `npm test` 147 pass (2 Postgres-only skipped); `HELPLY_TEST_DATABASE_URL=... npm run test:pg` 149/149, repeated; the isolation matrix, authz and contract tests pass on both; the API booted against local Postgres (demo seed, `/health` durable); copy script run on a real SQLite file; `pg_dump` backup run.
+- **Not done:** no real Neon database used (needs the user's `DATABASE_URL`); no data copied; Render not redeployed; branch not merged or pushed.
+- **Processes:** the API started for the Postgres check was stopped; the scratch database `helply_pg_dev` was dropped.
 
 ### 2026-12-11: persistent storage (F-06, code side)
 - **Built:** `src/db/backup.js` + `scripts/backup.js` (VACUUM INTO, pruned by age, any host); daily in-process backup into `<db folder>/backups`; `HELPLY_DB_DURABLE` and `/health` `storage`; boot warning when not durable; `render.yaml` with a 1 GB Disk; Dockerfile sets the flag. `docs/DEPLOY.md` and `docs/openapi.yaml` updated. Tests in `test/storage.test.js`. Commit `c4b9437`.
