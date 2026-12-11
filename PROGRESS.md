@@ -8,9 +8,9 @@ Single source of truth for project state. Read top to bottom at the start of eve
 |---|---|
 | Current phase | **Post-submission: building it into a product.** First audit batch fixed 2026-12-10 (`docs/FEATURES_AUDIT.md` section 8). |
 | Blocking issues | Open from the audit: F-02 needs ChatFlow to poll `/v1/relay/replies`; F-03 (no onboarding screens), F-06 (no persistent disk), F-12 to F-26. See the audit. |
-| Next action | Audit top 10 items 4 to 7: persistent storage, onboarding and business screens, handoff email and password-reset screens, lock down the public demo and cap spend. |
+| Next action | Audit top 10 items 5 to 7: persistent storage (F-06), handoff email and password-reset screens (F-13, F-14), lock down the public demo and cap spend (F-15, F-16). |
 | Repo state | `main`, clean after the fix commits; not pushed (a push redeploys Vercel). |
-| Verified running | 2026-12-10: `npm test` 141/141; web `tsc` + build and site `next build` clean; team reply shown in the demo chat in a real browser against `npm run dev:mock`. No live Gemma, Khaya or log run this session. |
+| Verified running | 2026-12-11: `npm test` 141/141 (no server change this session); web `tsc -p tsconfig.app.json` and `npm run build` clean; setup screens exercised in a real browser against `npm run dev:mock` (save profile, add FAQ, run customer test). No live Gemma, Khaya or log run. |
 | Deadline | None (hackathon submission was 2026-10-28). |
 
 ## Reconciliation (2026-10-28, landing-page session)
@@ -224,6 +224,8 @@ This file said "not a git repository" and "28/28", but `git log` showed 9 commit
 49. F-02 is half done: ChatFlow has no code yet that calls `/v1/relay/replies`. The customer poll on the Vercel proxy shares one IP (KL-47), so 120 polls a minute is shared by every visitor; raise `ipLimiter` for that route or key it by conversation before real traffic.
 50. `next@16.4.3` in `site/` prints a known-vulnerability warning during build; upgrade it.
 
+51. The dashboard has no automated UI tests; the setup screens were checked by hand in a browser only.
+
 ## Next Steps
 
 1. ~~`git init -b main`, first commit, record the real hash here (KL-16).~~ Done (`69e08d6`).
@@ -241,6 +243,11 @@ This file said "not a git repository" and "28/28", but `git log` showed 9 commit
 13. ~~Items 1 to 3 of the top 10~~ done 2026-12-10. Continue with items 4 to 10 of the top 10 in `docs/FEATURES_AUDIT.md`, starting with items 1 to 3.
 
 ## Changelog
+
+### 2026-12-11: setup screens (F-03)
+- **Built:** `web/src/app/Onboarding.tsx` (checklist from `GET /v1/onboarding`, test as a customer, switch on/pause), `Business.tsx` (business profile form), `Faq.tsx` (list, search, add, edit, on/off, delete, CSV import); routes and sidebar entries ("Go live", "Business details", "FAQ"). Commit `c57f0bb`.
+- **Not done:** no component tests (the web has none yet); signing in again is needed after a full page reload because the session is in memory; the Connections screens for the log source test remain separate (the checklist links there).
+- **Processes:** the mock API and web dev server I started were stopped.
 
 ### 2026-12-10: first audit batch
 - **Built:** see Decisions "first audit batch". New tests in `test/pipeline.test.js` (model failure, redaction, history window and paging, greetings, sticky handoff, ticket reuse, team-reply poll) and `test/relay.test.js` (relay replies); `test/redact.test.js` gained plain-sentence secrets. Spec regenerated (`olderCursor`, `before`, `GET /v1/relay/replies`); `API_CONTRACT.md` and `CHATFLOW_INTEGRATION.md` updated first.
