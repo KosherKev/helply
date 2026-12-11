@@ -7,10 +7,10 @@ Single source of truth for project state. Read top to bottom at the start of eve
 | Field | Value |
 |---|---|
 | Current phase | **Post-submission: building it into a product.** First audit batch fixed 2026-12-10 (`docs/FEATURES_AUDIT.md` section 8). Storage moved behind an async driver with a Postgres backend 2026-12-11 (branch `claude/postgres-store-c15da9`, not merged). |
-| Blocking issues | **Public demo is live on persistent data** (`demoMode` and sign-up both on, no model spend cap: F-15, F-16). Also open: F-02 (ChatFlow poller), F-12 to F-26. |
-| Next action | Lock down the public demo and cap spend (F-15, F-16); confirm Render and Neon share a region; review and merge ChatFlow branch `feat/helply-events-visitor-id`. |
-| Repo state | `main` pushed at `3e5e33c`; this note is a local commit on top. |
-| Verified running | 2026-12-11 after the push: live `/health` says `storage: durable`; landing page, `/app` and `/health` return 200; the live dashboard bundle contains the new setup screens. Not tried on the live site: sign-up, a chat, or data surviving a Render restart. |
+| Blocking issues | The demo lockdown and daily AI limit are committed (`a1ec5ca`) but **not pushed**, so the live demo is still open. Also open: F-02 (ChatFlow poller), F-12 to F-14, F-17 to F-26. |
+| Next action | Push `main`; then check the live demo refuses a settings change, look over the demo workspace for anything strangers added (KL-59), confirm Render and Neon share a region, review ChatFlow branch `feat/helply-events-visitor-id`. |
+| Repo state | `main` ahead of `origin/main` (last pushed `3e5e33c`); lockdown commit `a1ec5ca`. |
+| Verified running | 2026-12-11: `npm test` 155 pass, 3 skipped; `npm run test:pg` (local Postgres) 158/158; refusal message seen in the dashboard against the mock server. The live site has not been checked with this change. |
 | Deadline | None (hackathon submission was 2026-10-28). |
 
 ## Reconciliation (2026-10-28, landing-page session)
@@ -30,6 +30,13 @@ This file said "not a git repository" and "28/28", but `git log` showed 9 commit
 **Verified this session:** after `npm ci`, the full root suite passes, **73/73**. That resolves KL-8 (no borrowed Express). **Still open:** KL-9 (cross-repo filter), live-API checks (KL-2, KL-3, KL-13, KL-14), and the v1.1 decisions those commits made were not logged here at the time; they are only described by the code and `docs/`.
 
 ## Decisions log
+
+### 2026-12-11 Public demo lockdown and daily AI limit (F-15, F-16)
+- The demo workspace is read-only by default in demo mode (secure without any Render change); `DEMO_READ_ONLY=false` for local work.
+- Inbox actions and "Test as a customer" stay open, so the takeover story can still be shown. Trade-off: a visitor can reply into another visitor's demo chat.
+- Sign-up stays on (`DISABLE_SIGNUP=true` closes it). A server-wide limit bounds spend even with new workspaces: 200 units a day per workspace, 1000 in total.
+- Past the limit, customer messages are kept and go to a person; voice, test runs and translation return `429 ai_limit_reached`.
+- Private log sources now default to off on a read-only demo.
 
 ### 2026-10-28 (v1.0)
 - **Name kept as "Helply"** at the user's instruction, despite an established AI support product of the same name. The name lives in one constant (`HELPLY_BRAND` / `web/src/brand.ts`). Revisit before any public launch.
@@ -246,6 +253,9 @@ This file said "not a git repository" and "28/28", but `git log` showed 9 commit
 55. The SQLite to Postgres copy script was tested on a scratch database and on a small real SQLite file, never on the production data. Run it with `--dry-run` first. Ephemeral Render data cannot be copied anyway (it is already gone); the copy matters for a self-hosted SQLite file.
 56. Postgres backups need `pg_dump` on the host running `scripts/backup.js` (the API itself does not back up Postgres; Neon point-in-time restore does).
 52. Backups live on the same disk as the database, so they do not protect against losing the disk. Copy them off the host.
+59. The read-only demo does not undo earlier changes: members, API keys, webhooks, channels or a log source added to the demo workspace before the lockdown stay. To clean up, set `DEMO_READ_ONLY=false`, remove them, set it back.
+60. Anyone can use up the server-wide daily AI limit, which sends everyone's messages to people until the next UTC day. The server total can be passed by a few units under simultaneous requests.
+61. The dashboard does not show how much of the daily limit is used, and has no demo banner: a blocked change shows the error when saved.
 
 ## Next Steps
 
@@ -265,6 +275,13 @@ This file said "not a git repository" and "28/28", but `git log` showed 9 commit
 13. ~~Items 1 to 3 of the top 10~~ done 2026-12-10. Continue with items 4 to 10 of the top 10 in `docs/FEATURES_AUDIT.md`, starting with items 1 to 3.
 
 ## Changelog
+
+### 2026-12-11 (demo lockdown and AI limit)
+- **Built:** read-only demo workspace (`guard` in `src/auth/auth.js`), `src/budget.js` with migration `006_ai_usage` / `postgres/002_ai_usage`, `DISABLE_SIGNUP`, `test/lockdown.test.js`.
+- **Fixed on the way:** a Postgres test assumed exactly one migration file.
+- **Verified:** SQLite 155 pass / 3 skipped; local Postgres 158/158; one blocked save seen in the dashboard.
+- **Not done:** not pushed or deployed.
+- **Commit:** `a1ec5ca`.
 
 ### 2026-12-11: pushed and deployed
 - Pushed `main` (`74020b0..3e5e33c`) on the user's approval. Render and Vercel redeployed; live checks as in the Status Snapshot.
