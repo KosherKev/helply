@@ -86,7 +86,22 @@ Enable DigitalOcean Droplet backups as a second layer. Automatic OS security upd
 - [ ] Email works if you rely on password reset (`EMAIL_SERVICE_URL`, `EMAIL_API_KEY`), or administrators know resets are unavailable.
 
 ## 8. Known limits of this setup
-Single Droplet, single API process (rate limits and the event stream live in memory, so do not run two API replicas); SQLite is the database (fine for a pilot; plan a move to Postgres before many tenants); no CSP header yet; Khaya and Gemma are external services (latency 10 to 18 s per answer today, see `PROGRESS.md`); the ChatFlow link needs ChatFlow's side wired (`docs/CHATFLOW_INTEGRATION.md`).
+Single Droplet, single API process (rate limits and the event stream live in memory, so do not run two API replicas); the database is Postgres through `DATABASE_URL` (SQLite files still work for a single host; see "Storage" below); no CSP header yet; Khaya and Gemma are external services (latency 10 to 18 s per answer today, see `PROGRESS.md`); the ChatFlow link needs ChatFlow's side wired (`docs/CHATFLOW_INTEGRATION.md`).
+
+## Storage (Postgres or SQLite)
+Helply picks its database at start-up, in this order: `DATABASE_URL` (Postgres, e.g. Neon) then `HELPLY_DB_PATH` (a SQLite file) then in-memory SQLite (tests only). Both back the same repository, the same tests and the same API.
+- **Postgres (recommended for anything hosted).** Needs the `pg` package, which is Helply's second runtime dependency after Express (installed by `npm install`). Tables are created on first start from `migrations/postgres/`; two instances starting together are safe (a Postgres advisory lock serialises the migration). Neon: create a project, copy the **pooled or direct** connection string (it contains `sslmode=require`), set it as `DATABASE_URL`. The free tier suspends an idle database; the first query after a pause takes a second or two and the pool reconnects by itself.
+- **SQLite.** `HELPLY_DB_PATH=/data/helply.db` on a persistent disk (Droplet, Docker volume, Render Disk) and `HELPLY_DB_DURABLE=true` as your statement that the disk survives. Backups: `node --experimental-sqlite scripts/backup.js` (daily automatic copy next to the file).
+- **Backups on Postgres.** Neon keeps point-in-time history (restore from its console). For your own copy run `DATABASE_URL=... node scripts/backup.js` (uses `pg_dump`, writes `backups/helply-<time>.dump`, prunes old ones); copy it off the host.
+- **Moving an existing SQLite database to Postgres** (one-off, keeps ticket numbers, sessions, everything):
+  1. Stop the API (writes during the copy would be left behind). Keep the SQLite file as it is: the script only reads it.
+  2. `DATABASE_URL=postgres://... node --experimental-sqlite scripts/migrate-sqlite-to-postgres.js .data/helply.db --dry-run` shows the row counts.
+  3. Run it again without `--dry-run`. It copies in one transaction and verifies every table's row count before committing; the target must be empty (`--replace` wipes it first).
+  4. Start the API with `DATABASE_URL` set and check `/health` says `durable`, then sign in.
+  Rolling back is unsetting `DATABASE_URL`: the SQLite file is untouched.
+- **Schema changes.** Add the change to `migrations/NNN_*.sql` (SQLite) **and** `migrations/postgres/NNN_*.sql`. `test/storage-backends.test.js` compares the two schemas table by table and fails if they drift.
+- **Tests.** `npm test` runs on in-memory SQLite. `HELPLY_TEST_DATABASE_URL=postgres://localhost/helply_test npm run test:pg` runs the same suite on Postgres (each store gets a throwaway schema, dropped afterwards). Use a scratch database.
+- **Isolation (invariant 8) in Postgres.** Every query is still scoped by the workspace id in SQL and re-checked in code. Postgres row-level security was evaluated as a second guard and not enabled; see `docs/ARCHITECTURE.md`.
 
 ## Appendix: Render (the quick path)
 One Render **Web Service** can serve both the API and the website: the API serves `web/dist` itself when it exists.
@@ -94,8 +109,8 @@ One Render **Web Service** can serve both the API and the website: the API serve
 - **Start command:** `npm start`; add env `NODE_VERSION=22.12.0` (built-in SQLite needs Node 22.5+).
 - **Env:** the same variables as `deploy/production.env.example` (no `SITE_ADDRESS`). `CORS_ORIGIN` is not needed (same origin). `APP_URL=https://<your>.onrender.com`.
 - **Logs:** `CLS_BASE_URL` must be the PUBLIC https URL of your log service (not localhost), `CLS_API_KEY` a `logs:read` key that exists in THAT service's database, `CLS_SERVICE=demo-shop-api`; seed the demo logs there with a `logs:write` key (`npm run seed`). Use a separate database for the demo, not one holding real users' logs.
-- **Data:** the disk is ephemeral unless you attach a Render Disk (paid instance types only) mounted at `/data` and set `HELPLY_DB_PATH=/data/helply.db` and `HELPLY_DB_DURABLE=true`. `render.yaml` in the repo declares all of that; `GET /health` returns `storage: "durable" | "ephemeral" | "memory"` so you can see what the running server believes, and the server logs a warning at boot when it is not durable. `HELPLY_DB_DURABLE` is your statement that the folder survives restarts; Helply cannot check it. Without it, every deploy or restart erases workspaces (demo mode recreates the demo account and knowledge).
-- **Free instances sleep** after ~15 minutes idle; the first request takes about a minute. Wake it before presenting.
+- **Data:** the free plan has no persistent disk, so use Postgres: create a Neon project and set `DATABASE_URL` on the service (see "Storage" below). `render.yaml` declares the free plan and leaves `DATABASE_URL` for you to fill in. `GET /health` returns `storage: "durable" | "ephemeral" | "memory"`; with `DATABASE_URL` it is always `durable`. Without `DATABASE_URL` the API uses a SQLite file on the instance disk, which every deploy or restart erases (demo mode recreates the demo account and knowledge).
+- **Free instances sleep** after ~15 minutes idle; the first request takes about a minute. Wake it before presenting. With Neon on its free tier the database also suspends when idle; the first request after a pause pays that wake-up too.
 
 ## Appendix: the current hosted pair (Render API + Vercel site)
 **What Vercel serves now:** the combined `site/deploy` folder: `/` is the Next.js landing page from `site/`, `/demo` and `/app/*` are the Vite web app from `web/`, and `/v1/*`, `/health` are proxied to Render (`site/vercel.json`). Redeploy everything with `site/scripts/deploy-vercel.sh` (builds both, assembles, deploys to the `helply-web` project). The older `web/vercel.json` setup (web app alone at `/`) is superseded; do not deploy `web/` directly. The web build must not contain a `brand/` folder (the landing page owns `/brand`), which is why `web/public/brand` was removed.

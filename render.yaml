@@ -1,20 +1,17 @@
-# Render Blueprint for the API. A persistent Disk needs a paid instance type (not free): without it every deploy wipes the data.
+# Render Blueprint for the API on the FREE plan. The free plan has no persistent disk, so the data lives in Postgres (Neon free tier):
+# set DATABASE_URL in the Render dashboard (sync: false keeps it out of the repo). Without it the API falls back to an ephemeral SQLite file
+# that is wiped on every restart (fine for a demo, never for real customers).
 services:
   - type: web
     name: helply-api
     runtime: node
-    plan: starter
+    plan: free
     buildCommand: npm install
     startCommand: npm start
     healthCheckPath: /health
-    disk:
-      name: helply-data
-      mountPath: /data
-      sizeGB: 1
     envVars:
       - { key: NODE_VERSION, value: 22.12.0 }
-      - { key: HELPLY_DB_PATH, value: /data/helply.db }
-      - { key: HELPLY_DB_DURABLE, value: "true" }
+      - { key: DATABASE_URL, sync: false }
       - { key: TRUST_PROXY, value: "1" }
       # Set these in the dashboard (sync: false keeps them out of the repo): HELPLY_JWT_SECRET, HELPLY_ENCRYPTION_KEY, GEMMA_API_KEY, CLS_BASE_URL, CLS_API_KEY, ...
       - { key: HELPLY_JWT_SECRET, sync: false }

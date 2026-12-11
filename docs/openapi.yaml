@@ -38,7 +38,7 @@ paths:
     get:
       tags:
         - System
-      summary: Liveness and whether the database is on storage that survives restarts
+      summary: Liveness and whether the database survives a restart (Postgres via DATABASE_URL is always durable; a SQLite file is durable only when HELPLY_DB_DURABLE=true)
       operationId: get_health
       security: []
       responses:

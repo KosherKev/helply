@@ -35,8 +35,15 @@
 | `llm/gemma.js` | Gemma 4 over the Gemini API. One file to swap for a self-hosted endpoint. |
 | `language/` | Khaya client (translate, ASR, TTS) and the language layer with fallback and similarity. |
 | `agent/supportAgent.js` | The pipeline above, plus output cleaning and citation validation. |
-| `store/store.js` | In-memory tickets and knowledge (keyword retrieval). |
+| `store/store.js` | The store facade: an async repository (`store/repo.js`) bound to one workspace for the agent. Every call returns a promise. |
+| `store/repo.js` | All SQL. Written once against a small async driver; every method takes the workspace id first. |
+| `db/index.js`, `db/sqlite.js`, `db/postgres.js` | The storage backend, one driver per database (`all/get/run/tx` plus three dialect helpers). `DATABASE_URL` selects Postgres (`pg`, the second runtime dependency), else `HELPLY_DB_PATH` a SQLite file, else in-memory SQLite. Schemas: `migrations/` (SQLite) and `migrations/postgres/`. |
 | `server.js` | HTTP API, CORS, rate limit, console auth. |
+
+## Storage and tenant isolation
+`store/repo.js` talks to a driver, not to a database: `all(sql, args)`, `get`, `run` (with `?` placeholders), `tx(fn)`, plus `jsonText`, `groupConcat`, `isUniqueViolation`. The SQL is the common subset of SQLite and Postgres (timestamps are ISO text, flags are 0/1 integers, JSON is text), so one repository serves both and the same tests run on both. `LIKE` becomes `ILIKE` on Postgres to keep SQLite's case-insensitive search.
+
+Workspace isolation is enforced in the query (every statement filters on `workspace_id`) and again in code (rows are re-checked, ids come from the verified credential). **Postgres row-level security** (a policy per tenant table keyed on a per-request `SET app.workspace_id`) would be a third layer, but it was left out on purpose: (1) it only protects if the API connects as a role that does not own the tables and every request runs inside a transaction that sets the variable, which interacts badly with pooled connections and with Neon's pooler (PgBouncer, transaction mode); (2) credential lookups (session, API key, relay key, invitation, public key) are legitimately cross-workspace and would need a second, privileged path; (3) SQLite has no equivalent, so it could not be the only guard and would not be covered by the shared test suite. It is the right next hardening step if Helply ever runs untrusted code or reports against the database directly; a sketch is in `PROGRESS.md` (Known Limitations).
 
 ## Design decisions
 

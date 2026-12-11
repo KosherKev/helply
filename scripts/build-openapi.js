@@ -125,7 +125,7 @@ const json = (schema) => ({ "application/json": { schema } });
 
 /** [summary, tag, access, requestSchema|null, responseSchema|null, status, extras] */
 const ops = {
-  "GET /health": ["Liveness and whether the database is on storage that survives restarts", "System", "public", null, obj({ ok: bool, brand: str, storage: en("memory", "ephemeral", "durable") }), 200],
+  "GET /health": ["Liveness and whether the database survives a restart (Postgres via DATABASE_URL is always durable; a SQLite file is durable only when HELPLY_DB_DURABLE=true)", "System", "public", null, obj({ ok: bool, brand: str, storage: en("memory", "ephemeral", "durable") }), 200],
   "GET /v1/config": ["Capabilities and demo info", "System", "public", null, ref("Capabilities"), 200],
   "POST /v1/demo/token": ["Mint a demo customer token (demo mode only, else 404)", "System", "public", obj({ userId: str }), obj({ token: str, user: obj({ id: str, name: str }), expiresIn: int }), 200],
 
