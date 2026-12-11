@@ -266,6 +266,11 @@ This file said "not a git repository" and "28/28", but `git log` showed 9 commit
 
 ## Changelog
 
+### 2026-12-11: merged the Postgres branch into main
+- Fast-forwarded `main` to `bbea8ab` (`claude/postgres-store-c15da9`) on the user's instruction. Not pushed or deployed: pushing redeploys, and Render uses `DATABASE_URL` (already set there). Check `/health` says `durable` after the deploy.
+- Merged main: the suite failed intermittently (one 404 from a foreign listener, one hung file). Cause: the test helper listened on all addresses but called 127.0.0.1. Fixed in `d71f20e`; 8 clean runs of 149 (3 Postgres-only skipped). The Postgres suite was not re-run after the merge (same code as the branch).
+- Open: put Render and Neon in the same region; `docs/CHATFLOW_RECON.md` is still untracked.
+
 ### 2026-12-11: SQLite to Postgres (async store)
 - **Built:** async repository over a driver interface (`6f0fe19`: all callers, routes, agent and ~143 tests converted to `await`); Postgres driver, schema, `DATABASE_URL` selection, test:pg runner and cross-backend tests (`47aaeec`); one-off copy script `scripts/migrate-sqlite-to-postgres.js` (`7e6aab5`); `pg_dump` backups and `/health` durable for Postgres (`3d5c5b6`); docs, `.env.example`, `render.yaml` on the free plan (`5e6c4db`).
 - **Broke and fixed:** the SQLite run hid un-awaited writes (SQLite runs synchronously underneath), the Postgres run exposed four multi-line `q(...).run()` chains and the chunk insert that were not awaited; Postgres `LIKE` is case-sensitive (now `ILIKE`); a correlated subquery needed `workspace_id` in `GROUP BY`; the first Postgres runs failed intermittently because `scripts/test-pg.js` was itself picked up by `node --test` and dropped the test schemas mid-run (renamed `pg-suite.js`); test server start now awaits `ready`.
