@@ -38,7 +38,7 @@ paths:
     get:
       tags:
         - System
-      summary: Liveness
+      summary: Liveness and whether the database is on storage that survives restarts
       operationId: get_health
       security: []
       responses:
@@ -53,9 +53,16 @@ paths:
                     type: boolean
                   brand:
                     type: string
+                  storage:
+                    type: string
+                    enum:
+                      - memory
+                      - ephemeral
+                      - durable
                 required:
                   - ok
                   - brand
+                  - storage
         default:
           description: Error
           content:

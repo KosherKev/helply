@@ -1,0 +1,21 @@
+# Render Blueprint for the API. A persistent Disk needs a paid instance type (not free): without it every deploy wipes the data.
+services:
+  - type: web
+    name: helply-api
+    runtime: node
+    plan: starter
+    buildCommand: npm install
+    startCommand: npm start
+    healthCheckPath: /health
+    disk:
+      name: helply-data
+      mountPath: /data
+      sizeGB: 1
+    envVars:
+      - { key: NODE_VERSION, value: 22.12.0 }
+      - { key: HELPLY_DB_PATH, value: /data/helply.db }
+      - { key: HELPLY_DB_DURABLE, value: "true" }
+      - { key: TRUST_PROXY, value: "1" }
+      # Set these in the dashboard (sync: false keeps them out of the repo): HELPLY_JWT_SECRET, HELPLY_ENCRYPTION_KEY, GEMMA_API_KEY, CLS_BASE_URL, CLS_API_KEY, ...
+      - { key: HELPLY_JWT_SECRET, sync: false }
+      - { key: HELPLY_ENCRYPTION_KEY, sync: false }

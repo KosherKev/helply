@@ -5,7 +5,7 @@ COPY package.json package-lock.json ./
 RUN npm ci --omit=dev
 
 FROM node:22-alpine
-ENV NODE_ENV=production PORT=8787 HELPLY_DB_PATH=/data/helply.db
+ENV NODE_ENV=production PORT=8787 HELPLY_DB_PATH=/data/helply.db HELPLY_DB_DURABLE=true
 WORKDIR /app
 COPY --from=deps /app/node_modules ./node_modules
 COPY package.json ./

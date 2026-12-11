@@ -67,7 +67,8 @@ docker compose --env-file .env.production exec api node scripts/verify-live.js -
 | Update | `git pull && docker compose --env-file .env.production up -d --build` (migrations run on start) |
 | Logs | `docker compose --env-file .env.production logs -f api web` |
 | Restart | `docker compose --env-file .env.production restart api` |
-| Backup now | `deploy/backup.sh` (online backup into the data volume, keeps 14 days) |
+| Backup now (any host) | `node --experimental-sqlite scripts/backup.js` (on Render: the Shell tab). The API also writes one daily into `<db folder>/backups` (7 days; `HELPLY_BACKUP_DAILY=false` stops it). These sit on the same disk, so copy them off the host too |
+| Backup now (Docker) | `deploy/backup.sh` (online backup into the data volume, keeps 14 days) |
 | Nightly backup | `crontab -e` > `0 3 * * * cd /opt/helply && deploy/backup.sh >> /var/log/helply-backup.log 2>&1` |
 | Copy backups off | `docker cp $(docker compose --env-file .env.production ps -q api):/data/backups ./backups` then `scp` them away |
 | Restore | stop the API, copy a backup over `/data/helply.db` in the volume, start it. Needs the same `HELPLY_ENCRYPTION_KEY` |
@@ -93,7 +94,7 @@ One Render **Web Service** can serve both the API and the website: the API serve
 - **Start command:** `npm start`; add env `NODE_VERSION=22.12.0` (built-in SQLite needs Node 22.5+).
 - **Env:** the same variables as `deploy/production.env.example` (no `SITE_ADDRESS`). `CORS_ORIGIN` is not needed (same origin). `APP_URL=https://<your>.onrender.com`.
 - **Logs:** `CLS_BASE_URL` must be the PUBLIC https URL of your log service (not localhost), `CLS_API_KEY` a `logs:read` key that exists in THAT service's database, `CLS_SERVICE=demo-shop-api`; seed the demo logs there with a `logs:write` key (`npm run seed`). Use a separate database for the demo, not one holding real users' logs.
-- **Data:** the disk is ephemeral unless you attach a Render Disk mounted at `/data` and set `HELPLY_DB_PATH=/data/helply.db`. Without it, every deploy or restart erases workspaces (demo mode recreates the demo account and knowledge).
+- **Data:** the disk is ephemeral unless you attach a Render Disk (paid instance types only) mounted at `/data` and set `HELPLY_DB_PATH=/data/helply.db` and `HELPLY_DB_DURABLE=true`. `render.yaml` in the repo declares all of that; `GET /health` returns `storage: "durable" | "ephemeral" | "memory"` so you can see what the running server believes, and the server logs a warning at boot when it is not durable. `HELPLY_DB_DURABLE` is your statement that the folder survives restarts; Helply cannot check it. Without it, every deploy or restart erases workspaces (demo mode recreates the demo account and knowledge).
 - **Free instances sleep** after ~15 minutes idle; the first request takes about a minute. Wake it before presenting.
 
 ## Appendix: the current hosted pair (Render API + Vercel site)

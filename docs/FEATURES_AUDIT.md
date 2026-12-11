@@ -40,7 +40,7 @@ S0 blocker, S1 a real user gets stuck or loses trust, S2 should have, S3 polish.
 | ~~F-03~~ | Sign-up to go-live | A new workspace starts paused. Going live needs a business profile and a test run, and the dashboard has no screen for either, nor an AI on/off switch. Self-serve sign-up cannot be completed in the UI | code | Onboarding page: business details, FAQ, test as customer, go live (**fixed 2026-12-11**, `c57f0bb`: Go live, Business details and FAQ screens) |
 | ~~F-04~~ | Message handling (**fixed 2026-12-10**) | If the model fails while explaining logs, the API returns 500 and the customer's message is not stored: no ticket, no handoff | run | Save the message first; on any pipeline error, hand off |
 | ~~F-05~~ | Redaction (**fixed 2026-12-10**) | The customer's own message goes to the model and into storage unredacted (a typed PIN did both). Breaks invariant 4 in `CLAUDE.md` | run | `scrubString` the message and history on entry; keep the Ghana phone and PIN patterns |
-| F-06 | Persistence | Per `PROGRESS.md`, the Render host has no persistent disk: real sign-ups and conversations vanish on restart | docs | Persistent disk, or Postgres behind `repo.js` |
+| ~~F-06~~ | Persistence | Per `PROGRESS.md`, the Render host has no persistent disk: real sign-ups and conversations vanish on restart | docs | Persistent disk, or Postgres behind `repo.js` |
 
 ### S1
 
@@ -129,3 +129,4 @@ Ideas, not commitments. Each builds on something already in the code.
 | F-01 | Demo chat and landing chat poll every 5 s and show team replies labelled "Team member" |
 | F-02 | `GET /v1/relay/replies`; ChatFlow must poll it (see `docs/CHATFLOW_INTEGRATION.md`) |
 | F-03 | Added `/app/onboarding` (checklist, test as a customer, switch AI on/pause), `/app/business` (profile form) and `/app/business/faq` (add, edit, turn off, delete, CSV import). All use the existing APIs; no server change. Checked in a browser against `npm run dev:mock` |
+| F-06 | Code side done 2026-12-11: `render.yaml` with a Disk, `HELPLY_DB_DURABLE` + `/health` `storage` field, boot warning, daily backup and `scripts/backup.js`. **Still open until someone attaches a Disk to the live Render service** (paid plan) and sets the two env vars |

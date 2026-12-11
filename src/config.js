@@ -10,6 +10,8 @@ const load = (env = process.env) => ({
   corsOrigin: env.CORS_ORIGIN || "*",
   webDist: env.WEB_DIST || "", // folder with the built web app; the entrypoint defaults it to web/dist when that exists
   appUrl: trimSlash(env.APP_URL) || "http://localhost:5173",
+  dbDurable: env.HELPLY_DB_DURABLE === "true", // the operator attests the database folder is on storage that survives restarts
+  backupDaily: env.HELPLY_BACKUP_DAILY !== "false",
   dbPath: env.HELPLY_DB_PATH || "", // empty = in-memory (tests); the server entrypoint defaults to .data/helply.db
   encryptionKey: env.HELPLY_ENCRYPTION_KEY || "",
   allowSignup: env.ALLOW_SIGNUP === "true" || env.DEMO_MODE === "true",

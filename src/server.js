@@ -109,7 +109,7 @@ const buildApp = (config = load(), overrides = {}) => {
 
   app.use(auth.authenticate);
 
-  route("get", "/health", (req, res) => res.json({ ok: true, brand: config.brand }));
+  route("get", "/health", (req, res) => res.json({ ok: true, brand: config.brand, storage: !config.dbPath ? "memory" : config.dbDurable ? "durable" : "ephemeral" }));
 
   route("get", "/v1/config", (req, res) =>
     res.json({
@@ -193,8 +193,16 @@ if (require.main === module) {
   if (!config.dbPath) config.dbPath = ".data/helply.db";
   if (!config.webDist && require("node:fs").existsSync(require("node:path").join(__dirname, "..", "web", "dist", "index.html"))) config.webDist = require("node:path").join(__dirname, "..", "web", "dist");
   if (!config.demoMode && !config.encryptionKey) console.warn("[helply] HELPLY_ENCRYPTION_KEY is not set: stored secrets will not survive a restart.");
+  if (!config.demoMode && !config.dbDurable) console.warn("[helply] HELPLY_DB_DURABLE is not true: if this host's disk is wiped on deploy or restart (Render without a Disk), every workspace is lost. Mount a persistent disk and set it.");
   const app = buildApp(config);
   app.locals.ready.then(() => {
+    // Daily consistent backup next to the database (on the same persistent disk); copy them off the host too.
+    if (config.backupDaily) {
+      const { backupDb, backupDirFor } = require("./db/backup");
+      const run = () => { try { backupDb(app.locals.ctx.repo.db, backupDirFor(config.dbPath), { keepDays: 7 }); } catch (e) { console.warn(`[helply] backup failed: ${e.message}`); } };
+      setTimeout(run, 60_000).unref();
+      setInterval(run, 86_400_000).unref();
+    }
     // Demo mode on a host with an ephemeral disk (Render): recreate the demo data on every cold start and keep the demo logs fresh.
     if (config.demoMode && process.env.DEMO_SEED !== "false") {
       const { seedDemoData } = require("./demo/seedData");
