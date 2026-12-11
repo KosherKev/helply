@@ -7,10 +7,10 @@ Single source of truth for project state. Read top to bottom at the start of eve
 | Field | Value |
 |---|---|
 | Current phase | **Post-submission: building it into a product.** First audit batch fixed 2026-12-10 (`docs/FEATURES_AUDIT.md` section 8). Storage moved behind an async driver with a Postgres backend 2026-12-11 (branch `claude/postgres-store-c15da9`, not merged). |
-| Blocking issues | **The live Render API still wipes data on restart until `DATABASE_URL` points at a Neon database** (code is ready; needs the user's connection string, then the cutover in `docs/DEPLOY.md` "Storage"). Also open: F-02 needs ChatFlow to poll `/v1/relay/replies`; F-12 to F-26. |
-| Next action | Create the Neon database, set `DATABASE_URL` on Render, merge the Postgres branch, redeploy, copy data if wanted; then handoff email and password-reset screens (F-13, F-14), lock down the public demo and cap spend (F-15, F-16). |
-| Repo state | `main`, clean after the fix commits; not pushed (a push redeploys Vercel). |
-| Verified running | 2026-12-11: `npm test` 147 pass (2 Postgres-only skipped) on SQLite; `npm run test:pg` 149/149 on local Postgres 16; API booted on Postgres (`/health` durable, demo seed written). Not verified: a real Neon database. |
+| Blocking issues | **Public demo is live on persistent data** (`demoMode` and sign-up both on, no model spend cap: F-15, F-16). Also open: F-02 (ChatFlow poller), F-12 to F-26. |
+| Next action | Lock down the public demo and cap spend (F-15, F-16); confirm Render and Neon share a region; review and merge ChatFlow branch `feat/helply-events-visitor-id`. |
+| Repo state | `main` pushed at `3e5e33c`; this note is a local commit on top. |
+| Verified running | 2026-12-11 after the push: live `/health` says `storage: durable`; landing page, `/app` and `/health` return 200; the live dashboard bundle contains the new setup screens. Not tried on the live site: sign-up, a chat, or data surviving a Render restart. |
 | Deadline | None (hackathon submission was 2026-10-28). |
 
 ## Reconciliation (2026-10-28, landing-page session)
@@ -265,6 +265,9 @@ This file said "not a git repository" and "28/28", but `git log` showed 9 commit
 13. ~~Items 1 to 3 of the top 10~~ done 2026-12-10. Continue with items 4 to 10 of the top 10 in `docs/FEATURES_AUDIT.md`, starting with items 1 to 3.
 
 ## Changelog
+
+### 2026-12-11: pushed and deployed
+- Pushed `main` (`74020b0..3e5e33c`) on the user's approval. Render and Vercel redeployed; live checks as in the Status Snapshot.
 
 ### 2026-12-11: merged the Postgres branch into main
 - Fast-forwarded `main` to `bbea8ab` (`claude/postgres-store-c15da9`) on the user's instruction. Not pushed or deployed: pushing redeploys, and Render uses `DATABASE_URL` (already set there). Check `/health` says `durable` after the deploy.
