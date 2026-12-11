@@ -69,3 +69,47 @@ test("postgres: every SQLite table and column exists, tenant tables carry worksp
     assert.ok(DatabaseSync);
   } finally { lite.close(); await store.close(); }
 });
+
+test("postgres: copying a SQLite database moves every row, keeps ticket numbering, and refuses a non-empty target", { skip: !PG }, async () => {
+  const { openDb } = require("../src/db/db");
+  const { sqliteDriver } = require("../src/db/sqlite");
+  const { postgresDriver } = require("../src/db/postgres");
+  const { copySqliteToPostgres } = require("../src/db/copy");
+  const { createRepo } = require("../src/store/repo");
+  const crypto = require("node:crypto");
+
+  const lite = openDb(":memory:");
+  const from = createRepo(sqliteDriver(lite));
+  await from.createWorkspace({ id: "ws_a", name: "Acme", slug: "acme" });
+  const conv = await from.createConversation("ws_a", { customerId: "usr_1" });
+  await from.addMessage("ws_a", conv.id, { role: "customer", text: "hello", meta: { releasedAt: "2026-01-01T00:00:00.000Z" } });
+  await from.createTicket("ws_a", { title: "one", conversationId: conv.id, rootCause: { summary: "Gateway timeout." } });
+  await from.createTicket("ws_a", { title: "two" });
+  await from.addAudit("ws_a", { action: "x", detail: { a: 1 } });
+  await from.addKnowledge("ws_a", { title: "Returns", text: "Returns accepted within seven days of delivery." });
+
+  const schema = `t_${crypto.randomBytes(6).toString("hex")}`;
+  const pg = postgresDriver({ url: PG, schema, max: 2 });
+  try {
+    await pg.migrate();
+    const report = await copySqliteToPostgres({ sqlite: lite, pg });
+    assert.ok(report.every((r) => r.source === r.copied));
+    const to = createRepo(pg);
+    assert.equal((await to.listTickets("ws_a", {})).data.length, 2);
+    assert.equal((await to.getTicket("ws_a", "T-0002")).title, "two");
+    assert.equal((await to.createTicket("ws_a", { title: "three" })).id, "T-0003", "numbering continues");
+    assert.equal((await to.listMessages("ws_a", conv.id))[0].meta.releasedAt, "2026-01-01T00:00:00.000Z");
+    assert.match((await to.retrieve("ws_a", "returns accepted within seven days", 1))[0].text, /seven days/);
+    assert.equal((await to.listAudit("ws_a", {})).data[0].detail.a, 1);
+    // a new row after the copy must get a fresh serial value, not collide with the copied ones
+    const c2 = await to.createConversation("ws_a", { customerId: "usr_2" });
+    assert.ok(c2.id);
+    await assert.rejects(copySqliteToPostgres({ sqlite: lite, pg }), /not empty/);
+    await copySqliteToPostgres({ sqlite: lite, pg, replace: true });
+    assert.equal((await to.listTickets("ws_a", {})).data.length, 2, "--replace starts over");
+  } finally {
+    await pg.run(`DROP SCHEMA ${schema} CASCADE`, []).catch(() => {});
+    await pg.close();
+    lite.close();
+  }
+});
