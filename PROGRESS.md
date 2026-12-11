@@ -253,7 +253,7 @@ This file said "not a git repository" and "28/28", but `git log` showed 9 commit
 55. The SQLite to Postgres copy script was tested on a scratch database and on a small real SQLite file, never on the production data. Run it with `--dry-run` first. Ephemeral Render data cannot be copied anyway (it is already gone); the copy matters for a self-hosted SQLite file.
 56. Postgres backups need `pg_dump` on the host running `scripts/backup.js` (the API itself does not back up Postgres; Neon point-in-time restore does).
 52. Backups live on the same disk as the database, so they do not protect against losing the disk. Copy them off the host.
-59. The read-only demo does not undo earlier changes: members, API keys, webhooks, channels or a log source added to the demo workspace before the lockdown stay. To clean up, set `DEMO_READ_ONLY=false`, remove them, set it back.
+59. ~~The read-only demo does not undo earlier changes: members, API keys, webhooks, channels or a log source added to the demo workspace before the lockdown stay. To clean up, set `DEMO_READ_ONLY=false`, remove them, set it back. Checked 2026-12-11: nothing to clean.~~ Live Neon DB held only the seeded data (one workspace, owner and agent users, 2 seeded tickets and conversations, 5 FAQs and 5 docs, no extra members, invitations, API keys, webhooks, channels or log sources, one audit login).
 60. Anyone can use up the server-wide daily AI limit, which sends everyone's messages to people until the next UTC day. The server total can be passed by a few units under simultaneous requests.
 61. The dashboard does not show how much of the daily limit is used, and has no demo banner: a blocked change shows the error when saved.
 
