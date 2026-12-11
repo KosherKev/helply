@@ -86,7 +86,7 @@ test("console endpoints require the console key outside demo mode", async () => 
 });
 
 test("knowledge base: add, list, delete, and validation", async () => {
-  const s = await start({ DEMO_MODE: "true" });
+  const s = await start({ DEMO_MODE: "true", DEMO_READ_ONLY: "false" });
   try {
     const before = (await (await json(s.base, "/v1/knowledge")).json()).documents.length;
     const add = await json(s.base, "/v1/knowledge", { method: "POST", body: { title: "Warranty", text: "All electronics carry a twelve month warranty from the date of purchase." } });

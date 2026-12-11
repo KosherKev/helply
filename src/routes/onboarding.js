@@ -17,7 +17,7 @@ module.exports = (ctx) => {
   });
 
   /** A REAL run (real logs, real model) for a chosen customer id, marked as a test so it is invisible to lists, analytics and notifications. */
-  route("post", "/v1/onboarding/test", guard({ role: "admin" }), ah(async (req, res) => {
+  route("post", "/v1/onboarding/test", guard({ role: "admin", demoWrite: true }), ah(async (req, res) => {
     userOnly(req);
     const ws = ctx.wsOf(req);
     const { userId, message, language } = req.body || {};

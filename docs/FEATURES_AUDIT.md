@@ -54,8 +54,8 @@ S0 blocker, S1 a real user gets stuck or loses trust, S2 should have, S3 polish.
 | F-12 | Model or translation outage | A failed "understand" call is treated as an uncovered question. A failed translation sends English with no flag | code | Mark as degraded; flag for review |
 | F-13 | Team alerts | Nobody is told about a handoff unless the dashboard is open or a webhook is set up. `notifyEmail` is saved and never used | code | Email on `needs_human` through the existing mailer |
 | F-14 | Password reset | The email links to `/app/reset`, which has no page; there is no "forgot password" link | code | Two small screens |
-| F-15 | Public demo | The live site publishes the demo owner login and allows open sign-up, so anyone can edit that workspace | run (live config) | Read-only demo role; confirm `ALLOW_PRIVATE_LOG_SOURCES=false` on Render |
-| F-16 | Cost control | Limits are per minute only: no daily cap or usage count per workspace on model and speech calls | code | Per-workspace daily counter and cap |
+| ~~F-15~~ | Public demo (**fixed 2026-12-11**) | The live site publishes the demo owner login and allows open sign-up, so anyone can edit that workspace | run (live config) | Read-only demo role; confirm `ALLOW_PRIVATE_LOG_SOURCES=false` on Render |
+| ~~F-16~~ | Cost control (**fixed 2026-12-11**) | Limits are per minute only: no daily cap or usage count per workspace on model and speech calls | code | Per-workspace daily counter and cap |
 | F-17 | Retention | The sweep removes messages but keeps every ticket, including the customer's words and log evidence | run | Apply retention to tickets and gaps |
 
 ### S2

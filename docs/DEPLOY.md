@@ -135,6 +135,9 @@ Change one with `cd web && vercel env add NAME production` then `vercel deploy -
 | `CLS_BASE_URL` | the log service's PUBLIC https URL (not localhost) |
 | `CLS_API_KEY`, `CLS_WRITE_KEY`, `CLS_SERVICE=demo-shop-api` | keys that exist in THAT service's database: `logs:read` and `logs:write` |
 | `APP_URL` | `https://helply-web-bice.vercel.app` (invitation and reset links) |
+| `DEMO_READ_ONLY` | leave unset: the published demo login cannot change the demo workspace |
+| `AI_DAILY_LIMIT_WORKSPACE`, `AI_DAILY_LIMIT_TOTAL` | defaults 200 and 1000 units a day; lower them to spend less |
+| `DISABLE_SIGNUP` | `true` if strangers should not create workspaces |
 | `ALLOW_PRIVATE_LOG_SOURCES` | `false`: open sign-up on a public demo would otherwise let anyone point a log source at internal addresses |
 | `RATE_SUPPORT_IP`, `RATE_LOGIN_IP` | `300`, `60`: every visitor reaches Render through Vercel, so per-IP limits may see one shared address until `TRUST_PROXY` is set to the real hop count |
 | `CORS_ORIGIN`, `TRUST_PROXY` | not needed for the proxied setup (see above) |

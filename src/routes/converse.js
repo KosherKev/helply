@@ -36,9 +36,22 @@ module.exports = (ctx) => {
     const settings = w.settings;
     // The customer's message is saved BEFORE any model or log work, so a failure further down can never lose it.
     const customerMsg = (await repo.addMessage(w.id, conv.id, { role: "customer", text: message, english: null, language: conv.language }));
+    // No model or log work once the daily limit is reached: the message is kept and goes to a person.
+    const withinBudget = await ctx.budget.take(w.id);
+    if (!withinBudget && test) throw ctx.budget.reached();
+    const toPerson = async (title, step) => {
+      const lang = languageHint || conv.language || "en";
+      const ticket = (await ctx.store.forWorkspace(w.id).recordTicket({ conversationId: conv.id, title, userId: customerId, language: lang, customerMessage: message, replyEnglish: FALLBACK.handoff, status: "needs_human" }));
+      return {
+        verified: Boolean(identity), user: identity ? { id: customerId, name: customerName } : null, requiresAuth: false, needsHuman: true,
+        understanding: { language: lang, languageName: ctx.language.names[lang] || lang, english: message, intent: "other" },
+        reply: { language: "en", english: FALLBACK.handoff, text: FALLBACK.handoff }, roundTrip: null, evidence: null, rootCause: null,
+        ticketId: ticket.id, ticketCreated: ticket._created, ticketEscalated: ticket._escalated, trace: [step],
+      };
+    };
     let result;
     try {
-      result = await agent.handleMessage({
+      result = !withinBudget ? await toPerson("Daily AI limit reached", { step: "limit", ms: 0 }) : await agent.handleMessage({
         text: message, token: identity ? token : undefined, languageHint,
         ctx: {
           store: ctx.store.forWorkspace(w.id), cls: (await ctx.logSourceFor(w)), jwtSecret: ctx.identitySecret(w), identityKey: (await ctx.identityVerify(w)), trustedIdentity, roundTripThreshold: settings.escalationThreshold, tone: (await repo.getBusinessProfile(w.id)).tone, playbooks: (await repo.listPlaybooks(w.id)), rules: (await repo.getHandoffRules(w.id)),
@@ -50,14 +63,7 @@ module.exports = (ctx) => {
       if (err instanceof HttpError) throw err;
       // Model, translation or storage failed: the customer still gets an answer and a person gets a ticket.
       (await repo.addAudit(w.id, { actorType: "system", action: "pipeline_error", detail: { conversationId: conv.id, error: err?.name || "Error", ...(test ? { test: true } : {}) } }));
-      const lang = languageHint || conv.language || "en";
-      const ticket = (await ctx.store.forWorkspace(w.id).recordTicket({ conversationId: conv.id, title: "Assistant could not process a message", userId: customerId, language: lang, customerMessage: message, replyEnglish: FALLBACK.handoff, status: "needs_human" }));
-      result = {
-        verified: Boolean(identity), user: identity ? { id: customerId, name: customerName } : null, requiresAuth: false, needsHuman: true,
-        understanding: { language: lang, languageName: ctx.language.names[lang] || lang, english: message, intent: "other" },
-        reply: { language: "en", english: FALLBACK.handoff, text: FALLBACK.handoff }, roundTrip: null, evidence: null, rootCause: null,
-        ticketId: ticket.id, ticketCreated: ticket._created, ticketEscalated: ticket._escalated, trace: [{ step: "error", ms: 0, error: err?.name || "Error" }],
-      };
+      result = await toPerson("Assistant could not process a message", { step: "error", ms: 0, error: err?.name || "Error" });
     }
 
     const lang = result.understanding.language;

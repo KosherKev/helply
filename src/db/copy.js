@@ -7,7 +7,7 @@
 const ORDER = [
   "workspaces", "users", "memberships", "invitations", "sessions", "api_keys", "log_sources", "conversations", "messages", "tickets", "ticket_notes",
   "knowledge_docs", "knowledge_chunks", "audit_events", "webhooks", "webhook_deliveries", "channels", "channel_conversations", "business_profiles", "faqs",
-  "onboarding_state", "issue_state", "playbooks", "handoff_rules", "knowledge_gaps", "message_feedback", "password_resets", "knowledge_sites",
+  "onboarding_state", "issue_state", "playbooks", "handoff_rules", "knowledge_gaps", "message_feedback", "password_resets", "knowledge_sites", "ai_usage",
 ];
 const SERIAL = { conversations: "seq", messages: "seq", tickets: "seq", audit_events: "seq", webhook_deliveries: "seq", faqs: "seq", knowledge_chunks: "id" };
 const CHUNK = 200;

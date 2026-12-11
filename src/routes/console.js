@@ -63,7 +63,7 @@ module.exports = (ctx) => {
     res.json({ ...t, notes: (await repo.listNotes(ws(req), t.id)) });
   });
 
-  route("patch", "/v1/tickets/:id", guard({ role: "agent", scope: "tickets:write", legacyOpen: true }), async (req, res) => {
+  route("patch", "/v1/tickets/:id", guard({ role: "agent", scope: "tickets:write", legacyOpen: true, demoWrite: true }), async (req, res) => {
     const t = (await loadTicket(req));
     const { status, assigneeId, priority } = req.body || {};
     const patch = {};

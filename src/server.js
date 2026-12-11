@@ -15,6 +15,7 @@ const { createAuth, createLoginGuard, createLimiter } = require("./auth/auth");
 const { createBus } = require("./events");
 const { createWebhookService } = require("./webhooks/service");
 const { createMailer } = require("./mailer");
+const { createBudget } = require("./budget");
 const { getText } = require("./webhooks/ssrf");
 const crypto2 = require("node:crypto");
 
@@ -84,6 +85,7 @@ const buildApp = (config = load(), overrides = {}) => {
     mailer: overrides.mailer || createMailer({ url: config.emailServiceUrl, apiKey: config.emailApiKey }),
     crawlPage: overrides.crawlPage || ((url) => getText(url, { allowHttp: config.allowInsecureWebhooks })),
     jobs: new Set(),
+    budget: createBudget({ repo, limits: config.aiDaily }),
     /** Verification options for a workspace's customer tokens: its public key (public-key mode) or nothing (shared secret). */
     identityVerify: async (w) => {
       const k = (await repo.getIdentityKey(w.id));

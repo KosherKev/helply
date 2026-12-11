@@ -60,7 +60,7 @@ module.exports = (ctx) => {
     res.json((await sessionPayload({ id: user.id, email: user.email, name: user.name }, membership.workspace_id, membership.role)));
   }));
 
-  route("post", "/v1/auth/logout", guard({ role: "agent" }), async (req, res) => {
+  route("post", "/v1/auth/logout", guard({ role: "agent", demoWrite: true }), async (req, res) => {
     userOnly(req);
     (await repo.deleteSessionByHash(req.principal.sessionHash));
     res.sendStatus(204);

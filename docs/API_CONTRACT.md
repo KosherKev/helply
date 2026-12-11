@@ -214,3 +214,17 @@ Spec: `docs/openapi.yaml` (tags Channels and Relay). Guide for the ChatFlow side
 
 ## v1.2 built: onboarding, business profile, FAQ
 Spec: `docs/openapi.yaml` (tags Onboarding, Business). Behaviour and the as-built notes: `docs/API_V1_2_PLAN.md`. New workspaces from `POST /v1/auth/register` start with `settings.aiLive = false`; switching on requires the onboarding checklist (`409 not_ready`). New audit events: `onboarding_test`, `business_profile_changed`, `faq_created|updated|deleted|imported`. Test runs are invisible to conversation/ticket lists and analytics.
+
+## Public demo lockdown and daily AI limit
+
+**Read-only demo.** With `DEMO_MODE=true` the demo workspace is read-only unless `DEMO_READ_ONLY=false`. Every dashboard or API-key write in it answers `403 demo_read_only`, including the credential-free console access that demo mode allows. A signed-in demo user can still work the inbox: sign out, take over, reply, translate-preview, resolve, approve or reject a held reply, update a ticket's status, and run "Test as a customer". The operator's `X-Console-Key` is not restricted. Other workspaces are not affected.
+
+**Sign-up** stays on in demo mode; `DISABLE_SIGNUP=true` closes it in any mode (`403 signup_disabled`).
+
+**Private log sources** (`ALLOW_PRIVATE_LOG_SOURCES`) now default to off for a read-only demo; they default to on only in an editable demo.
+
+**Daily AI limit.** Each workspace has `AI_DAILY_LIMIT_WORKSPACE` units a day (default 200) and the whole server `AI_DAILY_LIMIT_TOTAL` (default 1000). `0` removes that limit. Days are UTC. One unit is one AI turn (customer message, relay message or test run), one voice recording, or one translation of a team reply. Counts are stored in the database, so a restart does not reset them. When a limit is reached:
+
+- customer and relay messages are still saved, get the handoff reply, and open a ticket for a person (`needsHuman: true`, no model or log work);
+- voice, test runs and reply translation answer `429 ai_limit_reached`. A team reply sent with `language: "customer"` needs no translation and still works.
+

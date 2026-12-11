@@ -868,8 +868,18 @@ const createRepo = (driver) => {
     return m;
   };
 
+  /** Counts one unit of AI use unless the workspace is already at `limit` (0 = no limit). One statement, so concurrent calls cannot overshoot. */
+  const addAiUse = async (ws, day, limit) => {
+    need(ws);
+    const r = await q("INSERT INTO ai_usage (workspace_id, day, units) VALUES (?, ?, 1) ON CONFLICT (workspace_id, day) DO UPDATE SET units = ai_usage.units + 1 WHERE ? = 0 OR ai_usage.units < ?").run(ws, day, limit, limit);
+    return r.changes === 1;
+  };
+  /** All workspaces together: the only cross-tenant read here, and it returns a number only. */
+  const totalAiUse = async (day) => Number((await q("SELECT COALESCE(SUM(units), 0) AS n FROM ai_usage WHERE day = ?").get(day)).n);
+
   return {
     driver, DEFAULT_SETTINGS,
+    addAiUse, totalAiUse,
     listWorkspaceIds, renameWorkspace,
     createWorkspace, getWorkspace, findWorkspaceByIdOrSlug, getWorkspaceByPublicKey, updateWorkspace,
     createUser, getUserByEmail, getUser, addMembership, getMembership, firstMembership, listMembers, updateRole, removeMember, countOwners,

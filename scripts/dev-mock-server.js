@@ -37,7 +37,7 @@ const fetchImpl = async (url, init) => {
   const uid = u.searchParams.get("userId");
   return { ok: true, status: 200, json: async () => ({ data: uid ? rows.filter((r) => r.metadata.userId === uid) : rows }) };
 };
-const config = load({ DEMO_MODE: "true", HELPLY_JWT_SECRET: "dev-secret-dev-secret-dev-secret-1234", CLS_BASE_URL: "http://cls.test", CLS_API_KEY: "k", CORS_ORIGIN: "*", ALLOW_PRIVATE_LOG_SOURCES: "true", ALLOW_INSECURE_WEBHOOKS: "true", PORT: "8787" });
+const config = load({ DEMO_MODE: "true", DEMO_READ_ONLY: process.env.DEMO_READ_ONLY || "false", HELPLY_JWT_SECRET: "dev-secret-dev-secret-dev-secret-1234", CLS_BASE_URL: "http://cls.test", CLS_API_KEY: "k", CORS_ORIGIN: "*", ALLOW_PRIVATE_LOG_SOURCES: "true", ALLOW_INSECURE_WEBHOOKS: "true", PORT: "8787" });
 const app = buildApp(config, { llm, language, fetchImpl });
 // PLANNED routes (docs/openapi.yaml x-planned) answer with fixtures so the dashboard can be built ahead of the backend.
 const express = require("express");

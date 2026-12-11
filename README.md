@@ -75,6 +75,8 @@ npm run check:khaya
 | `HELPLY_JWT_SECRET` | Shared secret used to verify customer tokens. |
 | `CONSOLE_KEY` | Protects the support console API. |
 | `DEMO_MODE` | `true` enables demo tokens and sample knowledge. **Never in production.** |
+| `DEMO_READ_ONLY` | In demo mode the demo workspace is read-only unless `false`. |
+| `AI_DAILY_LIMIT_WORKSPACE`, `AI_DAILY_LIMIT_TOTAL` | Daily AI limit per workspace (200) and per server (1000); `0` = none. |
 
 ## How it fits together
 

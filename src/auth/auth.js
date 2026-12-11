@@ -39,22 +39,28 @@ const createAuth = ({ repo, config, defaultWorkspaceId }) => {
    * Guard factory.
    * @param {{role?:"agent"|"admin"|"owner", scope?:string, apiKey?:boolean, legacyOpen?:boolean}} rule
    */
-  const guard = ({ role = "agent", scope = null, legacyOpen = false } = {}) => Object.assign((req, res, next) => {
+  const guard = ({ role = "agent", scope = null, legacyOpen = false, demoWrite = false } = {}) => Object.assign((req, res, next) => {
+    // The public demo's login is published, so its workspace refuses writes. Only routes marked demoWrite (inbox actions) are open,
+    // and only to a signed-in user. The operator's console key is not restricted.
+    const refusedByDemo = (p) => config.demoReadOnly && p.workspaceId === defaultWorkspaceId && !["GET", "HEAD"].includes(req.method)
+      && !(demoWrite && p.type === "user") && !(p.type === "console" && !p.anonymous);
+    const demoError = () => new HttpError(403, "demo_read_only", "This is a shared demo, so this cannot be changed here. Create your own workspace to try it.");
     const p = req.principal;
     if (!p) {
       // Legacy demo behaviour: console endpoints open in demo mode when no console key is configured.
       if (legacyOpen && config.demoMode && !config.consoleKey) {
-        req.principal = { type: "console", workspaceId: defaultWorkspaceId, role: "admin", scopes: SCOPES };
-        return next();
+        req.principal = { type: "console", workspaceId: defaultWorkspaceId, role: "admin", scopes: SCOPES, anonymous: true };
+        return refusedByDemo(req.principal) ? next(demoError()) : next();
       }
       return next(new HttpError(401, "unauthorized", "Sign in required"));
     }
+    if (refusedByDemo(p)) return next(demoError());
     if (p.type === "apikey") {
       return scope && p.scopes.includes(scope) ? next() : next(new HttpError(403, "forbidden", "This API key cannot do that"));
     }
     if (RANK[p.role] < RANK[role]) return next(new HttpError(403, "forbidden", `Requires the ${role} role`));
     return next();
-  }, { rule: { role, scope, legacyOpen } }); // the rule is read by the contract/authorization tests
+  }, { rule: { role, scope, legacyOpen, demoWrite } }); // the rule is read by the contract/authorization tests
 
   const createSession = async (userId, workspaceId) => {
     const token = randomToken("hs_");

@@ -7,7 +7,7 @@ Open-source customer support that speaks Ghanaian languages and reads the compan
 ## Commands
 ```bash
 npm install
-npm test            # node --experimental-sqlite --test (147 tests at last count, includes the OpenAPI contract and isolation matrix; in-memory SQLite)
+npm test            # node --experimental-sqlite --test (158 tests at last count, includes the OpenAPI contract and isolation matrix; in-memory SQLite)
 HELPLY_TEST_DATABASE_URL=postgres://localhost/helply_test npm run test:pg   # the same suite on a scratch Postgres database
 npm run dev         # http://localhost:8787  (web/: cd web && npm run dev -> :5173; npm run build runs tsc + prerender)
 npm run dev:mock    # API with scripted fakes for model/Khaya/logs: for frontend work without keys

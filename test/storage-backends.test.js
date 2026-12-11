@@ -132,7 +132,8 @@ test("postgres: several instances migrating at once all succeed, and no advisory
   const drivers = Array.from({ length: 3 }, () => postgresDriver({ url: PG, schema, max: 1 }));
   try {
     await Promise.all(drivers.map((d) => d.migrate()));
-    assert.equal((await drivers[0].get("SELECT COUNT(*) AS n FROM schema_migrations", [])).n, 1);
+    const files = require("node:fs").readdirSync(require("../src/db/postgres").PG_MIGRATIONS_DIR).filter((f) => f.endsWith(".sql")).length;
+    assert.equal((await drivers[0].get("SELECT COUNT(*) AS n FROM schema_migrations", [])).n, files, "each migration recorded once");
     // Only this test's own backends: other test processes may be migrating right now and legitimately hold the lock.
     for (const d of drivers) {
       const held = await d.get("SELECT COUNT(*) AS n FROM pg_locks WHERE locktype = 'advisory' AND pid = pg_backend_pid()", []);

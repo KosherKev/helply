@@ -116,6 +116,9 @@ module.exports = (ctx) => {
     if (typeof audioBase64 !== "string" || !audioBase64) throw new HttpError(400, "audio_required", "audioBase64 is required");
     const audio = Buffer.from(audioBase64, "base64");
     if (!audio.length || audio.length > config.limits.maxAudioBytes) throw new HttpError(400, "audio_size", "Audio must be under 5 MB");
+    const speaker = (await resolveCustomer(token, req.body?.publicKey || req.get("x-helply-public-key")));
+    if (!speaker) throw new HttpError(400, "workspace_required", "Send a signed customer token or a workspace public key");
+    await ctx.budget.spend(speaker.workspace.id); // speech-to-text is paid work of its own
     const transcript = await khaya.transcribe(audio, language.asrCode(lang));
     const result = await handleCustomer(req, { text: transcript, token, languageHint: lang, conversationId });
     let replyAudio = null;
@@ -167,7 +170,7 @@ module.exports = (ctx) => {
     res.json({ ...c, messages: page.messages, olderCursor: page.olderCursor, ticketIds: tickets });
   });
 
-  route("post", "/v1/conversations/:id/takeover", guard({ role: "agent" }), async (req, res) => {
+  route("post", "/v1/conversations/:id/takeover", guard({ role: "agent", demoWrite: true }), async (req, res) => {
     userOnly(req);
     const c = (await loadConv(req));
     const u = (await repo.updateConversation(ctx.wsOf(req), c.id, { status: "human", handedOff: true, assigneeId: req.principal.userId || null }));
@@ -176,7 +179,7 @@ module.exports = (ctx) => {
     res.json(u);
   });
 
-  route("post", "/v1/conversations/:id/resolve", guard({ role: "agent" }), async (req, res) => {
+  route("post", "/v1/conversations/:id/resolve", guard({ role: "agent", demoWrite: true }), async (req, res) => {
     userOnly(req);
     const c = (await loadConv(req));
     (await ctx.audit(req, "conversation_resolved", { conversationId: c.id }));
@@ -202,13 +205,15 @@ module.exports = (ctx) => {
     return text;
   };
 
-  route("post", "/v1/conversations/:id/translate-preview", guard({ role: "agent" }), requireLlm, ah(async (req, res) => {
+  route("post", "/v1/conversations/:id/translate-preview", guard({ role: "agent", demoWrite: true }), requireLlm, ah(async (req, res) => {
     userOnly(req);
     const c = (await loadConv(req));
-    res.json((await withThreshold(ctx.wsOf(req), await previewTranslation(c, draftText(req.body)).catch(() => { throw new HttpError(502, "translation_failed", "Could not translate right now"); }))));
+    const preview = draftText(req.body);
+    if (c.language !== "en") await ctx.budget.spend(ctx.wsOf(req));
+    res.json((await withThreshold(ctx.wsOf(req), await previewTranslation(c, preview).catch(() => { throw new HttpError(502, "translation_failed", "Could not translate right now"); }))));
   }));
 
-  route("post", "/v1/conversations/:id/messages", guard({ role: "agent" }), ah(async (req, res) => {
+  route("post", "/v1/conversations/:id/messages", guard({ role: "agent", demoWrite: true }), ah(async (req, res) => {
     userOnly(req);
     const ws = ctx.wsOf(req);
     const c = (await loadConv(req));
@@ -217,6 +222,7 @@ module.exports = (ctx) => {
     let out = { text, english: c.language === "en" ? text : null, roundTrip: null };
     if (mode === "en" && c.language !== "en") {
       if (!llm.isConfigured() && !khaya.isConfigured()) throw new HttpError(503, "llm_not_configured", "Set GEMMA_API_KEY");
+      await ctx.budget.spend(ws);
       out = (await withThreshold(ws, await previewTranslation(c, text).catch(() => { throw new HttpError(502, "translation_failed", "Could not translate right now"); })));
     }
     const hold = Boolean(out.roundTrip?.reviewRecommended && (await repo.getWorkspace(ws)).settings.holdFlaggedReplies);
@@ -248,7 +254,7 @@ module.exports = (ctx) => {
     if (!m || m.status !== "pending_review") throw new HttpError(404, "not_found", "No pending reply with that id");
     return m;
   };
-  route("post", "/v1/replies/:id/approve", guard({ role: "agent" }), async (req, res) => {
+  route("post", "/v1/replies/:id/approve", guard({ role: "agent", demoWrite: true }), async (req, res) => {
     userOnly(req);
     const ws = ctx.wsOf(req);
     const m = (await loadPending(req));
@@ -257,7 +263,7 @@ module.exports = (ctx) => {
     (await ctx.audit(req, "reply_approved", { messageId: m.id, edited: Boolean(edited) }));
     res.json(out);
   });
-  route("post", "/v1/replies/:id/reject", guard({ role: "agent" }), async (req, res) => {
+  route("post", "/v1/replies/:id/reject", guard({ role: "agent", demoWrite: true }), async (req, res) => {
     userOnly(req);
     const ws = ctx.wsOf(req);
     const m = (await loadPending(req));
