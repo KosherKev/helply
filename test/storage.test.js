@@ -54,5 +54,6 @@ test("postgres backup: pg_dump gets the password through the environment, not th
     assert.ok(!calls[0].args.join(" ").includes("p@ss") && !calls[0].args.join(" ").includes("neon"), "no secrets or host on the command line");
     assert.deepEqual([calls[0].env.PGUSER, calls[0].env.PGPASSWORD, calls[0].env.PGHOST, calls[0].env.PGDATABASE, calls[0].env.PGSSLMODE], ["helply_user", "p@ss", "ep-x.neon.tech", "helplydb", "require"]);
     assert.equal(pgEnv("postgres://localhost/x").PGSSLMODE, "prefer");
+    assert.equal(pgEnv("postgres://u:p@ep-quiet-sun-pooler.eu-central-1.aws.neon.tech/db").PGHOST, "ep-quiet-sun.eu-central-1.aws.neon.tech", "pg_dump uses the direct host");
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });

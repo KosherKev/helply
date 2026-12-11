@@ -24,7 +24,8 @@ const backupDb = (db, dir, { keepDays = 7, now = new Date() } = {}) => {
 const pgEnv = (url) => {
   const u = new URL(url);
   return {
-    PGHOST: u.hostname, PGPORT: u.port || "5432", PGUSER: decodeURIComponent(u.username), PGPASSWORD: decodeURIComponent(u.password), PGDATABASE: decodeURIComponent(u.pathname.slice(1)),
+    // pg_dump needs a real session, so it uses Neon's direct host rather than the pooler.
+    PGHOST: u.hostname.replace(/-pooler(?=\.)/, ""), PGPORT: u.port || "5432", PGUSER: decodeURIComponent(u.username), PGPASSWORD: decodeURIComponent(u.password), PGDATABASE: decodeURIComponent(u.pathname.slice(1)),
     PGSSLMODE: u.searchParams.get("sslmode") || (/^(localhost|127\.0\.0\.1)$/.test(u.hostname) ? "prefer" : "require"),
   };
 };

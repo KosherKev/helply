@@ -113,3 +113,33 @@ test("postgres: copying a SQLite database moves every row, keeps ticket numberin
     lite.close();
   }
 });
+
+test("postgres connection settings: full TLS verification, bounded connect time, small pool, startup options only for test schemas", () => {
+  const { poolConfig, strictTls } = require("../src/db/postgres");
+  assert.equal(strictTls("postgres://u:p@h/db?sslmode=require&channel_binding=require"), "postgres://u:p@h/db?sslmode=verify-full&channel_binding=require");
+  assert.equal(strictTls("postgres://u:p@h/db?sslmode=disable"), "postgres://u:p@h/db?sslmode=disable");
+  assert.equal(strictTls("postgres://localhost/db"), "postgres://localhost/db");
+  const c = poolConfig({ url: "postgres://localhost/db" });
+  assert.equal(c.max, 5);
+  assert.ok(c.connectionTimeoutMillis > 0 && c.idleTimeoutMillis < 60_000);
+  assert.equal(c.options, undefined, "production sends no startup options (transaction-mode poolers reject them)");
+  assert.match(poolConfig({ url: "postgres://localhost/db", schema: "t_abc" }).options, /search_path=t_abc/);
+});
+
+test("postgres: several instances migrating at once all succeed, and no advisory lock is left behind", { skip: !PG }, async () => {
+  const { postgresDriver } = require("../src/db/postgres");
+  const schema = `t_${require("node:crypto").randomBytes(6).toString("hex")}`;
+  const drivers = Array.from({ length: 3 }, () => postgresDriver({ url: PG, schema, max: 1 }));
+  try {
+    await Promise.all(drivers.map((d) => d.migrate()));
+    assert.equal((await drivers[0].get("SELECT COUNT(*) AS n FROM schema_migrations", [])).n, 1);
+    // Only this test's own backends: other test processes may be migrating right now and legitimately hold the lock.
+    for (const d of drivers) {
+      const held = await d.get("SELECT COUNT(*) AS n FROM pg_locks WHERE locktype = 'advisory' AND pid = pg_backend_pid()", []);
+      assert.equal(held.n, 0, "no lock left on a pooled connection");
+    }
+  } finally {
+    await drivers[0].run(`DROP SCHEMA ${schema} CASCADE`, []).catch(() => {});
+    await Promise.all(drivers.map((d) => d.close()));
+  }
+});

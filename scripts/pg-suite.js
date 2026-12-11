@@ -13,6 +13,11 @@ if (!url) {
   process.exit(2);
 }
 
+if (/-pooler\./.test(url)) {
+  console.error("Use the direct connection string, not the -pooler one: the tests select a schema with a startup option that poolers reject.");
+  process.exit(2);
+}
+
 const dropTestSchemas = async () => {
   const c = new Client({ connectionString: url });
   await c.connect();

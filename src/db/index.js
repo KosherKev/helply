@@ -16,7 +16,7 @@ const openDriver = ({ databaseUrl = "", dbPath = "" } = {}) => {
   const url = databaseUrl || testUrl;
   if (url) {
     const { postgresDriver } = require("./postgres"); // lazy: SQLite-only installs never load `pg`
-    const d = postgresDriver({ url, schema: testUrl ? `t_${crypto.randomBytes(6).toString("hex")}` : null, max: testUrl ? 3 : 10 });
+    const d = postgresDriver({ url, schema: testUrl ? `t_${crypto.randomBytes(6).toString("hex")}` : null, max: testUrl ? 3 : 5 });
     d.ready = d.migrate();
     d.ready.catch(() => {}); // surfaced by the first query / the entrypoint
     return d;
