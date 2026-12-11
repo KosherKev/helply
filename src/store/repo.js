@@ -56,6 +56,8 @@ const DEFAULT_SETTINGS = Object.freeze({
   aiLive: true, // false = paused: every customer message goes to a person, no model or log work
 });
 
+const ticketLocks = new Map(); // workspace id -> tail of the createTicket queue (this process only)
+
 const createRepo = (driver) => {
   const q = (sql) => ({ all: (...a) => driver.all(sql, a), get: (...a) => driver.get(sql, a), run: (...a) => driver.run(sql, a) });
   const jx = driver.jsonText; // dialect: text of one key inside a JSON text column
@@ -268,7 +270,13 @@ const createRepo = (driver) => {
     const ts = now();
     const isTest = t.conversationId ? ((await q("SELECT is_test FROM conversations WHERE workspace_id = ? AND id = ?").get(ws, t.conversationId))?.is_test ?? 0) : 0;
     let id;
-    // Ids are per-workspace counters (T-0001). Two requests can read the same max; the UNIQUE (workspace_id, id) constraint decides and the loser retries.
+    // Ids are per-workspace counters (T-0001). Two requests can read the same max; the UNIQUE (workspace_id, id) constraint decides and the loser
+    // retries (with a little jitter, so a burst spreads out). Within one process they also queue per workspace, which is the common case.
+    const turn = (ticketLocks.get(ws) || Promise.resolve()).catch(() => {});
+    let release;
+    ticketLocks.set(ws, new Promise((r) => { release = r; }));
+    await turn;
+    try {
     for (let attempt = 0; ; attempt += 1) {
       const n = (await q("SELECT COALESCE(MAX(CAST(SUBSTR(id, 3) AS INTEGER)), 0) + 1 AS n FROM tickets WHERE workspace_id = ?").get(ws)).n;
       id = `T-${String(n).padStart(4, "0")}`;
@@ -279,8 +287,13 @@ const createRepo = (driver) => {
         );
         break;
       } catch (err) {
-        if (!driver.isUniqueViolation(err) || attempt >= 8) throw err;
+        if (!driver.isUniqueViolation(err) || attempt >= 30) throw err;
+        await new Promise((r) => setTimeout(r, Math.random() * 10 * (attempt + 1)));
       }
+    }
+    } finally {
+      release();
+      if (ticketLocks.get(ws) && ticketLocks.size > 1000) ticketLocks.clear();
     }
     return (await getTicket(ws, id));
   };
@@ -343,9 +356,9 @@ const createRepo = (driver) => {
   // ── knowledge ─────────────────────────────────────────────────────────
   const indexDoc = async (ws, docId, body) => {
     (await q("DELETE FROM knowledge_chunks WHERE workspace_id = ? AND doc_id = ?").run(ws, docId));
-    const ins = (await q("INSERT INTO knowledge_chunks (workspace_id, doc_id, text) VALUES (?,?,?)"));
+    const ins = q("INSERT INTO knowledge_chunks (workspace_id, doc_id, text) VALUES (?,?,?)");
     const chunks = chunkText(String(body).slice(0, 100_000));
-    for (const c of chunks) ins.run(ws, docId, c);
+    for (const c of chunks) await ins.run(ws, docId, c);
     return chunks.length;
   };
   const summarizeDoc = async (ws, id) =>
@@ -568,8 +581,8 @@ const createRepo = (driver) => {
     const st = (await q("SELECT * FROM issue_state WHERE workspace_id = ? AND fingerprint = ?").get(ws, fp));
     const nextStatus = status ?? cur.status;
     const fixedAt = nextStatus === "fixed" ? (cur.status === "fixed" ? cur.fixedAt : now()) : null;
-    (await q(`INSERT INTO issue_state (workspace_id, fingerprint, status, assignee_id, fixed_at, updated_at) VALUES (?,?,?,?,?,?)
-       ON CONFLICT(workspace_id, fingerprint) DO UPDATE SET status = excluded.status, assignee_id = excluded.assignee_id, fixed_at = excluded.fixed_at, updated_at = excluded.updated_at`))
+    await q(`INSERT INTO issue_state (workspace_id, fingerprint, status, assignee_id, fixed_at, updated_at) VALUES (?,?,?,?,?,?)
+       ON CONFLICT(workspace_id, fingerprint) DO UPDATE SET status = excluded.status, assignee_id = excluded.assignee_id, fixed_at = excluded.fixed_at, updated_at = excluded.updated_at`)
       .run(ws, fp, nextStatus, assigneeId === undefined ? (st?.assignee_id ?? null) : assigneeId, fixedAt, now());
     const { evidence, notes, ...issue } = (await getIssue(ws, id)); // eslint-disable-line no-unused-vars
     return issue;
@@ -582,7 +595,7 @@ const createRepo = (driver) => {
   const createPlaybook = async (ws, p) => {
     const id = newId("pb");
     const t = now();
-    (await q("INSERT INTO playbooks (id, workspace_id, error_code, path_pattern, title, customer_wording, internal_note, owner_team, severity, always_handoff, enabled, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)"))
+    await q("INSERT INTO playbooks (id, workspace_id, error_code, path_pattern, title, customer_wording, internal_note, owner_team, severity, always_handoff, enabled, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)")
       .run(id, need(ws), p.errorCode, p.pathPattern ?? null, p.title, p.customerWording, p.internalNote ?? null, p.ownerTeam ?? null, p.severity || "normal", p.alwaysHandoff ? 1 : 0, p.enabled === false ? 0 : 1, t, t);
     return (await getPlaybook(ws, id));
   };
@@ -590,7 +603,7 @@ const createRepo = (driver) => {
     const cur = (await getPlaybook(ws, id));
     if (!cur) return null;
     const m = { ...cur, ...patch };
-    (await q("UPDATE playbooks SET error_code = ?, path_pattern = ?, title = ?, customer_wording = ?, internal_note = ?, owner_team = ?, severity = ?, always_handoff = ?, enabled = ?, updated_at = ? WHERE workspace_id = ? AND id = ?"))
+    await q("UPDATE playbooks SET error_code = ?, path_pattern = ?, title = ?, customer_wording = ?, internal_note = ?, owner_team = ?, severity = ?, always_handoff = ?, enabled = ?, updated_at = ? WHERE workspace_id = ? AND id = ?")
       .run(m.errorCode, m.pathPattern, m.title, m.customerWording, m.internalNote, m.ownerTeam, m.severity, m.alwaysHandoff ? 1 : 0, m.enabled ? 1 : 0, now(), ws, id);
     return (await getPlaybook(ws, id));
   };
@@ -656,8 +669,8 @@ const createRepo = (driver) => {
   const rateMessage = async (ws, messageId, userId, { rating, reason = null, note = null }) => {
     const m = (await getMessage(ws, messageId));
     if (!m || m.role !== "ai") return false;
-    (await q(`INSERT INTO message_feedback (workspace_id, message_id, user_id, rating, reason, note, created_at) VALUES (?,?,?,?,?,?,?)
-       ON CONFLICT(message_id, user_id) DO UPDATE SET rating = excluded.rating, reason = excluded.reason, note = excluded.note, created_at = excluded.created_at`))
+    await q(`INSERT INTO message_feedback (workspace_id, message_id, user_id, rating, reason, note, created_at) VALUES (?,?,?,?,?,?,?)
+       ON CONFLICT(message_id, user_id) DO UPDATE SET rating = excluded.rating, reason = excluded.reason, note = excluded.note, created_at = excluded.created_at`)
       .run(ws, messageId, userId, rating, reason, note ? scrubString(note).slice(0, 500) : null, now());
     return true;
   };
@@ -708,7 +721,7 @@ const createRepo = (driver) => {
     const rows = (await q(
       `SELECT customer_id AS id, MAX(customer_name) AS name, COUNT(*) AS conversations, MIN(created_at) AS first_seen, MAX(updated_at) AS last_seen, ${concat("language", true)} AS languages,
          (SELECT COUNT(*) FROM tickets t WHERE t.workspace_id = conversations.workspace_id AND t.user_id = conversations.customer_id AND t.is_test = 0) AS tickets
-       FROM conversations WHERE workspace_id = ? AND is_test = 0 AND customer_id IS NOT NULL ${filter} GROUP BY customer_id ORDER BY last_seen DESC LIMIT ? OFFSET ?`
+       FROM conversations WHERE workspace_id = ? AND is_test = 0 AND customer_id IS NOT NULL ${filter} GROUP BY workspace_id, customer_id ORDER BY last_seen DESC LIMIT ? OFFSET ?`
     ).all(...args, lim + 1, off));
     const toC = (r) => ({ id: r.id, name: r.name, conversations: r.conversations, tickets: r.tickets, firstSeen: r.first_seen, lastSeen: r.last_seen, languages: String(r.languages || "en").split(",") });
     return { data: rows.slice(0, lim).map(toC), nextCursor: rows.length > lim ? String(off + lim) : null };

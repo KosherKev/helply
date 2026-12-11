@@ -14,6 +14,7 @@ const fakeLlm = (configured = true) => ({
 
 const start = async (env, overrides = {}) => {
   const app = buildApp(load({ HELPLY_JWT_SECRET: SECRET, ...env }), { llm: fakeLlm(), ...overrides });
+  await app.locals.ready;
   const srv = await new Promise((resolve) => { const s = app.listen(0, () => resolve(s)); });
   return { base: `http://127.0.0.1:${srv.address().port}`, close: () => new Promise((r) => srv.close(r)) };
 };

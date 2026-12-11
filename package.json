@@ -11,13 +11,16 @@
     "seed": "node scripts/seed-logs.js",
     "check:khaya": "node scripts/check-khaya.js",
     "verify:live": "node scripts/verify-live.js",
-    "dev:mock": "node --experimental-sqlite scripts/dev-mock-server.js"
+    "dev:mock": "node --experimental-sqlite scripts/dev-mock-server.js",
+    "test:pg": "node scripts/pg-suite.js",
+    "db:migrate-from-sqlite": "node --experimental-sqlite scripts/migrate-sqlite-to-postgres.js"
   },
   "engines": {
     "node": ">=22.5"
   },
   "dependencies": {
-    "express": "^4.21.2"
+    "express": "^4.21.2",
+    "pg": "^8.23.1"
   },
   "devDependencies": {
     "yaml": "^2.9.1"
