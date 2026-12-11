@@ -7,10 +7,10 @@ Single source of truth for project state. Read top to bottom at the start of eve
 | Field | Value |
 |---|---|
 | Current phase | **Post-submission: building it into a product.** First audit batch fixed 2026-12-10 (`docs/FEATURES_AUDIT.md` section 8). |
-| Blocking issues | Open from the audit: F-02 needs ChatFlow to poll `/v1/relay/replies`; F-03 (no onboarding screens), F-06 (no persistent disk), F-12 to F-26. See the audit. |
-| Next action | Audit top 10 items 5 to 7: persistent storage (F-06), handoff email and password-reset screens (F-13, F-14), lock down the public demo and cap spend (F-15, F-16). |
+| Blocking issues | **The live Render API still wipes data on restart until a Disk is attached** (paid plan; see `render.yaml`). Also open: F-02 needs ChatFlow to poll `/v1/relay/replies`; F-12 to F-26. |
+| Next action | Attach the Render Disk and set `HELPLY_DB_DURABLE=true`; then handoff email and password-reset screens (F-13, F-14), lock down the public demo and cap spend (F-15, F-16). |
 | Repo state | `main`, clean after the fix commits; not pushed (a push redeploys Vercel). |
-| Verified running | 2026-12-11: `npm test` 141/141 (no server change this session); web `tsc -p tsconfig.app.json` and `npm run build` clean; setup screens exercised in a real browser against `npm run dev:mock` (save profile, add FAQ, run customer test). No live Gemma, Khaya or log run. |
+| Verified running | 2026-12-11: `npm test` 143/143; backup script run against a temp database. Not verified: a real Render Disk (none attached). |
 | Deadline | None (hackathon submission was 2026-10-28). |
 
 ## Reconciliation (2026-10-28, landing-page session)
@@ -226,6 +226,8 @@ This file said "not a git repository" and "28/28", but `git log` showed 9 commit
 
 51. The dashboard has no automated UI tests; the setup screens were checked by hand in a browser only.
 
+52. Backups live on the same disk as the database, so they do not protect against losing the disk. Copy them off the host.
+
 ## Next Steps
 
 1. ~~`git init -b main`, first commit, record the real hash here (KL-16).~~ Done (`69e08d6`).
@@ -243,6 +245,10 @@ This file said "not a git repository" and "28/28", but `git log` showed 9 commit
 13. ~~Items 1 to 3 of the top 10~~ done 2026-12-10. Continue with items 4 to 10 of the top 10 in `docs/FEATURES_AUDIT.md`, starting with items 1 to 3.
 
 ## Changelog
+
+### 2026-12-11: persistent storage (F-06, code side)
+- **Built:** `src/db/backup.js` + `scripts/backup.js` (VACUUM INTO, pruned by age, any host); daily in-process backup into `<db folder>/backups`; `HELPLY_DB_DURABLE` and `/health` `storage`; boot warning when not durable; `render.yaml` with a 1 GB Disk; Dockerfile sets the flag. `docs/DEPLOY.md` and `docs/openapi.yaml` updated. Tests in `test/storage.test.js`. Commit `c4b9437`.
+- **Not done:** attaching the Disk to the live service (needs the Render account and a paid plan); off-host backup copies; Postgres.
 
 ### 2026-12-11: setup screens (F-03)
 - **Built:** `web/src/app/Onboarding.tsx` (checklist from `GET /v1/onboarding`, test as a customer, switch on/pause), `Business.tsx` (business profile form), `Faq.tsx` (list, search, add, edit, on/off, delete, CSV import); routes and sidebar entries ("Go live", "Business details", "FAQ"). Commit `c57f0bb`.
