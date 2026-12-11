@@ -11,6 +11,9 @@ import Tickets from './Tickets'
 import TicketDetail from './TicketDetail'
 import Knowledge from './Knowledge'
 import Review from './Review'
+import Onboarding from './Onboarding'
+import Business from './Business'
+import FaqPage from './Faq'
 
 const Connections = lazy(() => import('./Connections'))
 const Developers = lazy(() => import('./Developers'))
@@ -42,6 +45,9 @@ export default function AppRoutes() {
           <Route path="tickets" element={<Tickets />} />
           <Route path="tickets/:id" element={<TicketDetail />} />
           <Route path="review" element={<Review />} />
+          <Route path="onboarding" element={<Onboarding />} />
+          <Route path="business" element={<Business />} />
+          <Route path="business/faq" element={<FaqPage />} />
           <Route path="knowledge" element={<Knowledge />} />
           <Route path="connections" element={<Gate min="admin"><Connections /></Gate>} />
           <Route path="developers" element={<Gate min="admin"><Developers /></Gate>} />

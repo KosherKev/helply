@@ -36,8 +36,13 @@ export const NAV_GROUPS: NavGroup[] = [
     { to: '/app/tickets', label: 'Tickets', icon: 'ticket', min: 'agent', badge: 'tickets', hint: 'Problems that need a developer or an agent' },
     { to: '/app/review', label: 'Review queue', icon: 'review', min: 'agent', badge: 'review', hint: 'Replies held until a person approves them' },
   ] },
-  { label: 'Business', items: [{ to: '/app/knowledge', label: 'Knowledge', icon: 'book', min: 'agent', hint: 'FAQs and documents the assistant uses' }] },
+  { label: 'Business', items: [
+    { to: '/app/business', label: 'Business details', icon: 'sliders', min: 'agent', hint: 'Hours, contacts, tone and languages' },
+    { to: '/app/business/faq', label: 'FAQ', icon: 'chat', min: 'agent', hint: 'Approved answers the assistant gives' },
+    { to: '/app/knowledge', label: 'Knowledge', icon: 'book', min: 'agent', hint: 'Documents the assistant uses' },
+  ] },
   { label: 'Setup', items: [
+    { to: '/app/onboarding', label: 'Go live', icon: 'play', min: 'agent', hint: 'Checklist, test as a customer, switch the AI on' },
     { to: '/app/connections', label: 'Connections', icon: 'link', min: 'admin', hint: 'Log source and customer identity' },
     { to: '/app/developers', label: 'Developers', icon: 'code', min: 'admin', hint: 'API keys and webhooks' },
     { to: '/app/team', label: 'Team', icon: 'users', min: 'admin', hint: 'Invite and manage people' },

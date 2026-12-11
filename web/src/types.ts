@@ -98,3 +98,11 @@ export interface PendingReply { id: string; conversationId: string; role: 'ai' |
 export interface Channel { id: string; kind: 'chatflow'; label: string; externalId: string; status: 'pending' | 'connected' | 'error'; lastSeenAt: string | null; keyPrefix: string; createdAt: string }
 export interface ChannelCreated extends Channel { relayKey: string }
 export interface ChannelTest { ok: boolean; issues: { code: string; message: string }[] }
+
+export interface OnboardingStep { id: string; title: string; description: string; status: 'done' | 'todo' | 'blocked' | 'their_side'; detail: string | null; actionPath: string | null; optional: boolean }
+export interface Onboarding { steps: OnboardingStep[]; completed: number; total: number; readyForLive: boolean; live: boolean }
+export interface BusinessProfile {
+  name: string; about: string; website: string | null; hours: string | null; timezone: string; contactEmail: string | null; contactPhone: string | null
+  languages: LangCode[]; tone: 'friendly' | 'formal' | 'concise'; escalation: { email: string | null; phone: string | null; whatsapp: string | null }
+}
+export interface Faq { id: string; question: string; answer: string; language: string; tags: string[]; enabled: boolean; source: string; createdAt: string }
