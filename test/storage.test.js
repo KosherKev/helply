@@ -6,7 +6,7 @@ const os = require("node:os");
 const path = require("node:path");
 const { DatabaseSync } = require("node:sqlite");
 const { openDb } = require("../src/db/db");
-const { backupDb } = require("../src/db/backup");
+const { backupDb, backupPostgres, pgEnv } = require("../src/db/backup");
 const { boot } = require("./_helpers");
 
 test("backup: a copy taken while the database is open restores, and old copies are pruned", () => {
@@ -35,5 +35,24 @@ test("health reports whether the database survives a restart", async () => {
     assert.equal((await s.call("/health")).data.storage, "ephemeral");
     s.config.dbDurable = true;
     assert.equal((await s.call("/health")).data.storage, "durable");
+    s.config.dbPath = ""; s.config.dbDurable = false; s.config.databaseUrl = "postgres://x/y";
+    assert.equal((await s.call("/health")).data.storage, "durable", "Postgres is durable by nature");
   } finally { await s.close(); }
+});
+
+test("postgres backup: pg_dump gets the password through the environment, not the command line, and old dumps are pruned", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "helply-pgbk-"));
+  try {
+    const calls = [];
+    const fake = (cmd, args, opts) => { calls.push({ cmd, args, env: opts.env }); fs.writeFileSync(args.find((a) => a.startsWith("--file=")).slice(7), "dump"); };
+    const old = path.join(dir, "helply-20200101-000000Z.dump");
+    fs.writeFileSync(old, "old");
+    fs.utimesSync(old, new Date(Date.now() - 30 * 86_400_000), new Date(Date.now() - 30 * 86_400_000));
+    const out = backupPostgres("postgres://helply_user:p%40ss@ep-x.neon.tech/helplydb?sslmode=require", dir, { execFile: fake });
+    assert.ok(fs.existsSync(out) && !fs.existsSync(old));
+    assert.equal(calls[0].cmd, "pg_dump");
+    assert.ok(!calls[0].args.join(" ").includes("p@ss") && !calls[0].args.join(" ").includes("neon"), "no secrets or host on the command line");
+    assert.deepEqual([calls[0].env.PGUSER, calls[0].env.PGPASSWORD, calls[0].env.PGHOST, calls[0].env.PGDATABASE, calls[0].env.PGSSLMODE], ["helply_user", "p@ss", "ep-x.neon.tech", "helplydb", "require"]);
+    assert.equal(pgEnv("postgres://localhost/x").PGSSLMODE, "prefer");
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });

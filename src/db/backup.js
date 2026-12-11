@@ -20,4 +20,27 @@ const backupDb = (db, dir, { keepDays = 7, now = new Date() } = {}) => {
   return file;
 };
 
-module.exports = { backupDb, backupDirFor: (dbPath) => path.join(path.dirname(path.resolve(dbPath)), "backups") };
+/** Connection settings as PG* variables, so the password never appears on a command line (visible in `ps`). */
+const pgEnv = (url) => {
+  const u = new URL(url);
+  return {
+    PGHOST: u.hostname, PGPORT: u.port || "5432", PGUSER: decodeURIComponent(u.username), PGPASSWORD: decodeURIComponent(u.password), PGDATABASE: decodeURIComponent(u.pathname.slice(1)),
+    PGSSLMODE: u.searchParams.get("sslmode") || (/^(localhost|127\.0\.0\.1)$/.test(u.hostname) ? "prefer" : "require"),
+  };
+};
+
+/** Postgres backup with pg_dump (custom format; restore with pg_restore). Same pruning as the SQLite backups. Needs pg_dump on the PATH. */
+const backupPostgres = (url, dir, { keepDays = 7, now = new Date(), execFile = require("node:child_process").execFileSync } = {}) => {
+  fs.mkdirSync(dir, { recursive: true });
+  const file = path.join(dir, `helply-${stamp(now)}.dump`);
+  execFile("pg_dump", ["--format=custom", "--no-owner", `--file=${file}`], { env: { ...process.env, ...pgEnv(url) }, stdio: ["ignore", "inherit", "inherit"] });
+  const cutoff = now.getTime() - keepDays * 86_400_000;
+  for (const f of fs.readdirSync(dir)) {
+    if (!/^helply-.*\.dump$/.test(f)) continue;
+    const p = path.join(dir, f);
+    if (fs.statSync(p).mtimeMs < cutoff) fs.unlinkSync(p);
+  }
+  return file;
+};
+
+module.exports = { backupDb, backupPostgres, pgEnv, backupDirFor: (dbPath) => path.join(path.dirname(path.resolve(dbPath)), "backups") };
