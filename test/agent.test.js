@@ -112,7 +112,7 @@ test("model output is cleaned: links, markdown and secrets never reach the custo
 test("general questions are answered from the knowledge base, or handed off when not covered", async () => {
   const llm = fakeLlm({ understand: { language: "en", english: "What are your delivery times?", intent: "general_question", hints: {} }, kb: "Delivery takes 1 to 3 working days." });
   const store = createStore();
-  store.addKnowledge({ title: "Delivery", text: "Delivery times are 1 to 3 working days within Accra." });
+  (await store.addKnowledge({ title: "Delivery", text: "Delivery times are 1 to 3 working days within Accra." }));
   const agent = createSupportAgent({ config, llm, language: passthroughLanguage, store, fetchImpl: fetchReturning([]), now: () => NOW });
   const hit = await agent.handleMessage({ text: "What are your delivery times?" });
   assert.match(hit.reply.english, /1 to 3 working days/);

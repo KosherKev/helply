@@ -44,27 +44,27 @@ module.exports = (ctx) => {
   const ws = ctx.wsOf;
 
   // ── tickets ───────────────────────────────────────────────────────────
-  route("get", "/v1/tickets", guard({ role: "agent", scope: "tickets:read", legacyOpen: true }), (req, res, next) => {
+  route("get", "/v1/tickets", guard({ role: "agent", scope: "tickets:read", legacyOpen: true }), async (req, res, next) => {
     const { status, assigneeId, priority, language, q, limit, cursor } = req.query;
     if (status && !STATUS.includes(status)) return next(new HttpError(400, "invalid_status", "Unknown status"));
     if (priority && !PRIORITY.includes(priority)) return next(new HttpError(400, "invalid_priority", "Unknown priority"));
-    const page = repo.listTickets(ws(req), { status, assigneeId, priority, language, q: q && String(q).slice(0, 100), limit, cursor });
+    const page = (await repo.listTickets(ws(req), { status, assigneeId, priority, language, q: q && String(q).slice(0, 100), limit, cursor }));
     return res.json({ ...page, tickets: page.data }); // `tickets` is the v1.0 name, kept as an alias
   });
 
-  const loadTicket = (req) => {
-    const t = repo.getTicket(ws(req), req.params.id);
+  const loadTicket = async (req) => {
+    const t = (await repo.getTicket(ws(req), req.params.id));
     if (!t) throw new HttpError(404, "not_found", "Ticket not found");
     return t;
   };
 
-  route("get", "/v1/tickets/:id", guard({ role: "agent", scope: "tickets:read", legacyOpen: true }), (req, res) => {
-    const t = loadTicket(req);
-    res.json({ ...t, notes: repo.listNotes(ws(req), t.id) });
+  route("get", "/v1/tickets/:id", guard({ role: "agent", scope: "tickets:read", legacyOpen: true }), async (req, res) => {
+    const t = (await loadTicket(req));
+    res.json({ ...t, notes: (await repo.listNotes(ws(req), t.id)) });
   });
 
-  route("patch", "/v1/tickets/:id", guard({ role: "agent", scope: "tickets:write", legacyOpen: true }), (req, res) => {
-    const t = loadTicket(req);
+  route("patch", "/v1/tickets/:id", guard({ role: "agent", scope: "tickets:write", legacyOpen: true }), async (req, res) => {
+    const t = (await loadTicket(req));
     const { status, assigneeId, priority } = req.body || {};
     const patch = {};
     if (status !== undefined) {
@@ -77,34 +77,34 @@ module.exports = (ctx) => {
     }
     if (assigneeId !== undefined) {
       // Assignee must belong to THIS workspace.
-      if (assigneeId !== null && !repo.getMembership(ws(req), String(assigneeId))) throw new HttpError(400, "invalid_assignee", "Assignee is not a member of this workspace");
+      if (assigneeId !== null && !(await repo.getMembership(ws(req), String(assigneeId)))) throw new HttpError(400, "invalid_assignee", "Assignee is not a member of this workspace");
       patch.assigneeId = assigneeId;
     }
-    const out = repo.updateTicket(ws(req), t.id, patch);
-    ctx.audit(req, "ticket_updated", { ticketId: t.id, ...patch });
+    const out = (await repo.updateTicket(ws(req), t.id, patch));
+    (await ctx.audit(req, "ticket_updated", { ticketId: t.id, ...patch }));
     res.json(out);
   });
 
-  route("post", "/v1/tickets/:id/notes", guard({ role: "agent", scope: "tickets:write" }), (req, res) => {
-    const t = loadTicket(req);
+  route("post", "/v1/tickets/:id/notes", guard({ role: "agent", scope: "tickets:write" }), async (req, res) => {
+    const t = (await loadTicket(req));
     const text = typeof req.body?.text === "string" ? req.body.text.trim() : "";
     if (!text) throw new HttpError(400, "text_required", "Note text is required");
-    const note = repo.addNote(ws(req), t.id, { authorId: req.principal.userId || null, text });
-    ctx.audit(req, "ticket_note_added", { ticketId: t.id });
+    const note = (await repo.addNote(ws(req), t.id, { authorId: req.principal.userId || null, text }));
+    (await ctx.audit(req, "ticket_note_added", { ticketId: t.id }));
     res.status(201).json(note);
   });
 
-  route("get", "/v1/tickets/:id/export", guard({ role: "agent", scope: "tickets:read" }), (req, res) => {
+  route("get", "/v1/tickets/:id/export", guard({ role: "agent", scope: "tickets:read" }), async (req, res) => {
     if ((req.query.format || "github-markdown") !== "github-markdown") throw new HttpError(400, "invalid_format", "Only github-markdown is supported");
-    const t = loadTicket(req);
-    res.json(exportGithub(t, repo.listNotes(ws(req), t.id)));
+    const t = (await loadTicket(req));
+    res.json(exportGithub(t, (await repo.listNotes(ws(req), t.id))));
   });
 
   // ── knowledge ─────────────────────────────────────────────────────────
-  route("get", "/v1/knowledge", guard({ role: "agent", legacyOpen: true }), (req, res) => res.json({ documents: repo.listKnowledge(ws(req)) }));
+  route("get", "/v1/knowledge", guard({ role: "agent", legacyOpen: true }), async (req, res) => res.json({ documents: (await repo.listKnowledge(ws(req))) }));
 
-  route("get", "/v1/knowledge/:id", guard({ role: "agent" }), (req, res) => {
-    const d = repo.getKnowledge(ws(req), req.params.id);
+  route("get", "/v1/knowledge/:id", guard({ role: "agent" }), async (req, res) => {
+    const d = (await repo.getKnowledge(ws(req), req.params.id));
     if (!d) throw new HttpError(404, "not_found", "Document not found");
     res.json(d);
   });
@@ -114,14 +114,14 @@ module.exports = (ctx) => {
     return text;
   };
 
-  route("post", "/v1/knowledge", guard({ role: "admin", legacyOpen: true }), (req, res) => {
+  route("post", "/v1/knowledge", guard({ role: "admin", legacyOpen: true }), async (req, res) => {
     const { title, text } = req.body || {};
-    const doc = repo.addKnowledge(ws(req), { title, text: validText(text) });
-    ctx.audit(req, "knowledge_added", { docId: doc.id });
+    const doc = (await repo.addKnowledge(ws(req), { title, text: validText(text) }));
+    (await ctx.audit(req, "knowledge_added", { docId: doc.id }));
     res.status(201).json(doc);
   });
 
-  route("post", "/v1/knowledge/upload", guard({ role: "admin" }), (req, res) => {
+  route("post", "/v1/knowledge/upload", guard({ role: "admin" }), async (req, res) => {
     const { filename, contentBase64, text } = req.body || {};
     const name = typeof filename === "string" ? filename.slice(0, 120) : "";
     const ext = (name.match(/\.(txt|md|csv)$/i) || [])[1]?.toLowerCase();
@@ -132,54 +132,54 @@ module.exports = (ctx) => {
     let body = raw.toString("utf8");
     if (body.includes("\u0000")) throw new HttpError(400, "unsupported_file", "That does not look like a text file");
     if (ext === "csv") body = parseCsv(body);
-    const doc = repo.addKnowledge(ws(req), { title: name.replace(/\.[^.]+$/, ""), text: validText(body) });
-    ctx.audit(req, "knowledge_uploaded", { docId: doc.id, filename: name });
+    const doc = (await repo.addKnowledge(ws(req), { title: name.replace(/\.[^.]+$/, ""), text: validText(body) }));
+    (await ctx.audit(req, "knowledge_uploaded", { docId: doc.id, filename: name }));
     res.status(201).json(doc);
   });
 
-  route("put", "/v1/knowledge/:id", guard({ role: "admin" }), (req, res) => {
+  route("put", "/v1/knowledge/:id", guard({ role: "admin" }), async (req, res) => {
     const { title, text } = req.body || {};
     if (text !== undefined) validText(text);
-    const doc = repo.updateKnowledge(ws(req), req.params.id, { title, text });
+    const doc = (await repo.updateKnowledge(ws(req), req.params.id, { title, text }));
     if (!doc) throw new HttpError(404, "not_found", "Document not found");
-    ctx.audit(req, "knowledge_updated", { docId: doc.id });
+    (await ctx.audit(req, "knowledge_updated", { docId: doc.id }));
     res.json(doc);
   });
 
-  route("post", "/v1/knowledge/:id/reindex", guard({ role: "admin" }), (req, res) => {
-    const doc = repo.reindexKnowledge(ws(req), req.params.id);
+  route("post", "/v1/knowledge/:id/reindex", guard({ role: "admin" }), async (req, res) => {
+    const doc = (await repo.reindexKnowledge(ws(req), req.params.id));
     if (!doc) throw new HttpError(404, "not_found", "Document not found");
     res.json(doc);
   });
 
-  route("delete", "/v1/knowledge/:id", guard({ role: "admin", legacyOpen: true }), (req, res) => {
-    if (!repo.deleteKnowledge(ws(req), req.params.id)) throw new HttpError(404, "not_found", "Document not found");
-    ctx.audit(req, "knowledge_deleted", { docId: req.params.id });
+  route("delete", "/v1/knowledge/:id", guard({ role: "admin", legacyOpen: true }), async (req, res) => {
+    if (!(await repo.deleteKnowledge(ws(req), req.params.id))) throw new HttpError(404, "not_found", "Document not found");
+    (await ctx.audit(req, "knowledge_deleted", { docId: req.params.id }));
     res.sendStatus(204);
   });
 
   // ── analytics ─────────────────────────────────────────────────────────
   const isoOrUndef = (v) => (typeof v === "string" && !Number.isNaN(Date.parse(v)) ? new Date(v).toISOString() : undefined);
-  route("get", "/v1/analytics/summary", guard({ role: "agent" }), (req, res) => {
+  route("get", "/v1/analytics/summary", guard({ role: "agent" }), async (req, res) => {
     if (req.principal.type === "apikey") throw new HttpError(403, "forbidden", "Use a signed-in session for this");
-    res.json(repo.analyticsSummary(ws(req), { from: isoOrUndef(req.query.from), to: isoOrUndef(req.query.to) }));
+    res.json((await repo.analyticsSummary(ws(req), { from: isoOrUndef(req.query.from), to: isoOrUndef(req.query.to) })));
   });
 
-  route("get", "/v1/analytics/timeseries", guard({ role: "agent" }), (req, res) => {
+  route("get", "/v1/analytics/timeseries", guard({ role: "agent" }), async (req, res) => {
     if (req.principal.type === "apikey") throw new HttpError(403, "forbidden", "Use a signed-in session for this");
     const metric = req.query.metric || "conversations";
     const interval = req.query.interval || "day";
     if (!["conversations", "handoffs", "errors"].includes(metric)) throw new HttpError(400, "invalid_metric", "metric must be conversations, handoffs or errors");
     if (!["hour", "day"].includes(interval)) throw new HttpError(400, "invalid_interval", "interval must be hour or day");
-    res.json({ metric, interval, data: repo.analyticsTimeseries(ws(req), { metric, interval, from: isoOrUndef(req.query.from), to: isoOrUndef(req.query.to) }) });
+    res.json({ metric, interval, data: (await repo.analyticsTimeseries(ws(req), { metric, interval, from: isoOrUndef(req.query.from), to: isoOrUndef(req.query.to) })) });
   });
 
   // ── privacy ───────────────────────────────────────────────────────────
-  route("delete", "/v1/customers/:userId/data", guard({ role: "admin" }), (req, res) => {
+  route("delete", "/v1/customers/:userId/data", guard({ role: "admin" }), async (req, res) => {
     if (req.principal.type === "apikey") throw new HttpError(403, "forbidden", "Use a signed-in session for this");
     const userId = String(req.params.userId).slice(0, 128);
-    const erased = repo.eraseCustomer(ws(req), userId);
-    ctx.audit(req, "data_erased", { userId, ...erased });
+    const erased = (await repo.eraseCustomer(ws(req), userId));
+    (await ctx.audit(req, "data_erased", { userId, ...erased }));
     res.json({ erased });
   });
 

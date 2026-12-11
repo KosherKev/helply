@@ -9,21 +9,21 @@ const WEEK_MS = 7 * 86_400_000;
 module.exports = (ctx) => {
   const { repo } = ctx;
 
-  return (ws) => {
-    const w = repo.getWorkspace(ws);
-    const st = repo.getOnboardingState(ws);
-    const src = ctx.logSourceFor(w);
+  return async (ws) => {
+    const w = (await repo.getWorkspace(ws));
+    const st = (await repo.getOnboardingState(ws));
+    const src = (await ctx.logSourceFor(w));
     const logConfigured = Boolean(src?.baseUrl && src?.apiKey);
-    const profile = repo.getBusinessProfile(ws);
-    const faqs = repo.countFaqs(ws, { enabledOnly: true });
-    const docs = repo.countKnowledgeDocs(ws);
-    const channels = repo.listChannels(ws);
+    const profile = (await repo.getBusinessProfile(ws));
+    const faqs = (await repo.countFaqs(ws, { enabledOnly: true }));
+    const docs = (await repo.countKnowledgeDocs(ws));
+    const channels = (await repo.listChannels(ws));
     const missing = [];
     if ((profile.about || "").trim().length < 20) missing.push("a short description of your business");
     if (!profile.hours) missing.push("opening hours");
     if (!profile.escalation.email && !profile.escalation.phone && !profile.escalation.whatsapp) missing.push("a contact for escalations");
     const testFresh = st?.testOk && st.testRanAt && Date.now() - Date.parse(st.testRanAt) < WEEK_MS;
-    const identityUsed = repo.hasVerifiedCustomerActivity(ws);
+    const identityUsed = (await repo.hasVerifiedCustomerActivity(ws));
 
     const step = (id, title, description, status, detail = null, actionPath = null, optional = false) => ({ id, title, description, status, detail, actionPath, optional });
     const steps = [

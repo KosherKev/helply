@@ -12,6 +12,7 @@ const load = (env = process.env) => ({
   appUrl: trimSlash(env.APP_URL) || "http://localhost:5173",
   dbDurable: env.HELPLY_DB_DURABLE === "true", // the operator attests the database folder is on storage that survives restarts
   backupDaily: env.HELPLY_BACKUP_DAILY !== "false",
+  databaseUrl: env.DATABASE_URL || "", // postgres://... (Neon). When set it wins over HELPLY_DB_PATH; the database is durable by nature
   dbPath: env.HELPLY_DB_PATH || "", // empty = in-memory (tests); the server entrypoint defaults to .data/helply.db
   encryptionKey: env.HELPLY_ENCRYPTION_KEY || "",
   allowSignup: env.ALLOW_SIGNUP === "true" || env.DEMO_MODE === "true",

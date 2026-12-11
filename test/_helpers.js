@@ -71,7 +71,7 @@ const boot = async ({ env = {}, overrides = {} } = {}) => {
     const r = await call("/v1/auth/register", { method: "POST", body: { email: email || `owner${n}-${Math.random().toString(36).slice(2, 6)}@acme.test`, password: "correct-horse-battery", workspaceName } });
     if (r.status !== 201) throw new Error(`register failed ${r.status} ${JSON.stringify(r.data)}`);
     // New workspaces start paused (onboarding gate). Most tests are about the AI itself, so go live directly; pass { live: false } to test onboarding.
-    if (live) s_repo().updateWorkspace(r.data.workspace.id, { settings: { aiLive: true } });
+    if (live) await s_repo().updateWorkspace(r.data.workspace.id, { settings: { aiLive: true } });
     return { token: r.data.session, ws: r.data.workspace.id, workspace: r.data.workspace, user: r.data.user, email: r.data.user.email };
   };
   /** Invites and accepts a member; returns their session token. */

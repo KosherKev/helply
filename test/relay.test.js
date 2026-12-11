@@ -32,9 +32,9 @@ test("channels: connect, key shown once and stored hashed, duplicates and bad in
     assert.match(key, /^hr_live_/);
     assert.equal(ch.status, "pending");
     assert.equal(ch.keyPrefix, key.slice(0, 12));
-    const stored = s.repo.db.prepare("SELECT key_hash FROM channels").get().key_hash;
+    const stored = (await s.repo.driver.get("SELECT key_hash FROM channels", [])).key_hash;
     assert.equal(stored, sha256(key));
-    assert.ok(!JSON.stringify(s.repo.db.prepare("SELECT * FROM channels").all()).includes(key));
+    assert.ok(!JSON.stringify((await s.repo.driver.all("SELECT * FROM channels", []))).includes(key));
     const list = (await s.call("/v1/channels", { token: owner.token })).data.data;
     assert.equal(list.length, 1);
     assert.ok(!JSON.stringify(list).includes(key));
@@ -125,7 +125,7 @@ test("identity is refused when the token is for another visitor, another workspa
     const otherToken = (await s.call("/v1/identity/tokens", { method: "POST", token: other.token, body: { userId: "usr_ama" } })).data.token;
     assert.equal((await msg({ identityToken: otherToken, externalConversationId: "cf_3" })).data.verified, false, "token minted by another workspace");
 
-    const secret = s.ctx.identitySecret(s.repo.getWorkspace(owner.ws));
+    const secret = s.ctx.identitySecret((await s.repo.getWorkspace(owner.ws)));
     const old = sign({ sub: "usr_ama", tenant: owner.ws }, secret, { ttlSeconds: 600, now: Date.now() - 3_600_000 });
     assert.equal((await msg({ identityToken: old, externalConversationId: "cf_4" })).data.verified, false, "expired");
     const wrongAud = sign({ sub: "usr_ama", tenant: owner.ws, aud: "someone-else" }, secret, { ttlSeconds: 600 });
@@ -190,7 +190,7 @@ test("agentOnline, human takeover and a paused AI all suppress the reply without
     assert.equal(d.data.handledBy, "human");
     assert.equal(llmCalls(), before);
 
-    s.repo.updateWorkspace(owner.ws, { settings: { aiLive: true } }); // resuming through the API is gated by onboarding (see onboarding.test.js)
+    (await s.repo.updateWorkspace(owner.ws, { settings: { aiLive: true } })); // resuming through the API is gated by onboarding (see onboarding.test.js)
     assert.equal((await msg({ identityToken: token, externalConversationId: "cf_back" })).data.handledBy, "ai");
   } finally { await s.close(); }
 });

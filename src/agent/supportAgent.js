@@ -70,7 +70,7 @@ const createSupportAgent = ({ config, llm, language, store, fetchImpl = fetch, n
   const toneTag = (tone) => (["friendly", "formal", "concise"].includes(tone) ? `\n<tone>${tone}</tone>` : "");
 
   const answerFromKnowledge = async (english, scoped, tone) => {
-    const chunks = scoped.retrieve(english, 3);
+    const chunks = await scoped.retrieve(english, 3);
     if (!chunks.length) return null;
     const knowledge = chunks.map((c) => `[${c.title}] ${P.escape(c.text)}`).join("\n---\n");
     const r = await llm.generate({
@@ -180,7 +180,7 @@ const createSupportAgent = ({ config, llm, language, store, fetchImpl = fetch, n
     } else if (u.intent === "human_request" || ruleHandoff) {
       replyEnglish = FALLBACK.handoff;
       needsHuman = true;
-      ticket = S.recordTicket({ conversationId, title: ruleHandoff ? `Handoff rule: ${ruleHandoff}` : "Customer asked for a person", userId: identity.ok ? identity.claims.userId : null, language: u.language, customerMessage: english, replyEnglish, status: "needs_human" });
+      ticket = await S.recordTicket({ conversationId, title: ruleHandoff ? `Handoff rule: ${ruleHandoff}` : "Customer asked for a person", userId: identity.ok ? identity.claims.userId : null, language: u.language, customerMessage: english, replyEnglish, status: "needs_human" });
     } else if (u.intent === "account_issue") {
       if (!identity.ok) {
         replyEnglish = FALLBACK.signIn;
@@ -198,20 +198,20 @@ const createSupportAgent = ({ config, llm, language, store, fetchImpl = fetch, n
             queryLimit: config.limits.logQueryLimit,
           });
           mark("logs", { fetched: ev.meta.fetched, kept: ev.meta.kept, droppedForScope: ev.meta.droppedForScope });
-          audit({ action: "log_lookup", detail: { userId: identity.claims.userId, conversationId, fetched: ev.meta.fetched, kept: ev.meta.kept, droppedForScope: ev.meta.droppedForScope } });
+          (await audit({ action: "log_lookup", detail: { userId: identity.claims.userId, conversationId, fetched: ev.meta.fetched, kept: ev.meta.kept, droppedForScope: ev.meta.droppedForScope } }));
         } catch (err) {
           mark("logs", { error: err.name });
-          audit({ action: "log_lookup", detail: { userId: identity.claims.userId, conversationId, error: err.name } });
+          (await audit({ action: "log_lookup", detail: { userId: identity.claims.userId, conversationId, error: err.name } }));
         }
 
         if (!ev) {
           replyEnglish = FALLBACK.logsDown;
           needsHuman = true;
-          ticket = S.recordTicket({ conversationId, title: "Log lookup unavailable", userId: identity.claims.userId, language: u.language, customerMessage: english, replyEnglish, status: "needs_human" });
+          ticket = await S.recordTicket({ conversationId, title: "Log lookup unavailable", userId: identity.claims.userId, language: u.language, customerMessage: english, replyEnglish, status: "needs_human" });
         } else if (!ev.lines.length) {
           replyEnglish = FALLBACK.noEvidence;
           needsHuman = true;
-          ticket = S.recordTicket({ conversationId, title: "No matching activity found", userId: identity.claims.userId, language: u.language, customerMessage: english, replyEnglish, status: "needs_human" });
+          ticket = await S.recordTicket({ conversationId, title: "No matching activity found", userId: identity.claims.userId, language: u.language, customerMessage: english, replyEnglish, status: "needs_human" });
         } else {
           const matches = matchPlaybooks(ctx.playbooks, ev.lines);
           const ex = await explainFromLogs(english, ev, ctx.tone, matches);
@@ -226,7 +226,7 @@ const createSupportAgent = ({ config, llm, language, store, fetchImpl = fetch, n
             rootCause = { summary: ex.rootCause, suggestedFix: ex.suggestedFix, citedLines: ex.citedLines, confidence: ex.confidence };
             replyEnglish = ex.customerReply;
             needsHuman = ex.needsHuman;
-            ticket = S.recordTicket({ conversationId,
+            ticket = await S.recordTicket({ conversationId,
               title: ex.rootCause.slice(0, 120),
               userId: identity.claims.userId,
               language: u.language,
@@ -239,7 +239,7 @@ const createSupportAgent = ({ config, llm, language, store, fetchImpl = fetch, n
           } else {
             replyEnglish = FALLBACK.noEvidence;
             needsHuman = true;
-            ticket = S.recordTicket({ conversationId, title: "Logs did not explain the issue", userId: identity.claims.userId, language: u.language, customerMessage: english, replyEnglish, evidence: ev.lines.slice(0, 5), status: "needs_human" });
+            ticket = await S.recordTicket({ conversationId, title: "Logs did not explain the issue", userId: identity.claims.userId, language: u.language, customerMessage: english, replyEnglish, evidence: ev.lines.slice(0, 5), status: "needs_human" });
           }
         }
       }
@@ -256,7 +256,7 @@ const createSupportAgent = ({ config, llm, language, store, fetchImpl = fetch, n
       } else {
         replyEnglish = FALLBACK.handoff;
         needsHuman = true;
-        ticket = S.recordTicket({ conversationId, title: "Question not covered by the knowledge base", userId: identity.ok ? identity.claims.userId : null, language: u.language, customerMessage: english, replyEnglish, status: "needs_human" });
+        ticket = await S.recordTicket({ conversationId, title: "Question not covered by the knowledge base", userId: identity.ok ? identity.claims.userId : null, language: u.language, customerMessage: english, replyEnglish, status: "needs_human" });
       }
     }
 

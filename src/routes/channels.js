@@ -27,52 +27,52 @@ module.exports = (ctx) => {
     const key = randomToken("hr_live_", 24);
     return { key, keyHash: sha256(key), keyPrefix: key.slice(0, 12) };
   };
-  const loadChannel = (req) => {
-    const c = repo.getChannel(wsOf(req), req.params.id);
+  const loadChannel = async (req) => {
+    const c = (await repo.getChannel(wsOf(req), req.params.id));
     if (!c) throw new HttpError(404, "not_found", "Channel not found");
     return c;
   };
 
   // ── dashboard: manage channels (admin) ────────────────────────────────
-  route("get", "/v1/channels", guard({ role: "admin" }), (req, res) => {
+  route("get", "/v1/channels", guard({ role: "admin" }), async (req, res) => {
     if (req.principal.type === "apikey") throw new HttpError(403, "forbidden", "Use a signed-in session for this");
-    res.json({ data: repo.listChannels(wsOf(req)) });
+    res.json({ data: (await repo.listChannels(wsOf(req))) });
   });
 
-  route("post", "/v1/channels", guard({ role: "admin" }), (req, res) => {
+  route("post", "/v1/channels", guard({ role: "admin" }), async (req, res) => {
     if (req.principal.type === "apikey") throw new HttpError(403, "forbidden", "Use a signed-in session for this");
     const { kind, label, externalId } = req.body || {};
     if (!KINDS.includes(kind)) throw new HttpError(400, "invalid_kind", `kind must be one of: ${KINDS.join(", ")}`);
     if (typeof label !== "string" || !label.trim() || label.length > 60) throw new HttpError(400, "invalid_label", "Give the channel a short name");
     if (typeof externalId !== "string" || !externalId.trim() || externalId.length > 128) throw new HttpError(400, "invalid_external_id", "Enter the ChatFlow widget id");
-    if (repo.findChannelByExternalId(kind, externalId.trim())) throw new HttpError(409, "channel_exists", "That ChatFlow property is already connected");
+    if ((await repo.findChannelByExternalId(kind, externalId.trim()))) throw new HttpError(409, "channel_exists", "That ChatFlow property is already connected");
     const { key, keyHash, keyPrefix } = newRelayKey();
-    const ch = repo.createChannel(wsOf(req), { kind, label: label.trim(), externalId: externalId.trim(), keyHash, keyPrefix });
-    ctx.audit(req, "channel_connected", { channelId: ch.id, kind, externalId: ch.externalId });
+    const ch = (await repo.createChannel(wsOf(req), { kind, label: label.trim(), externalId: externalId.trim(), keyHash, keyPrefix }));
+    (await ctx.audit(req, "channel_connected", { channelId: ch.id, kind, externalId: ch.externalId }));
     res.status(201).json({ ...ch, relayKey: key }); // shown once
   });
 
-  route("delete", "/v1/channels/:id", guard({ role: "admin" }), (req, res) => {
+  route("delete", "/v1/channels/:id", guard({ role: "admin" }), async (req, res) => {
     if (req.principal.type === "apikey") throw new HttpError(403, "forbidden", "Use a signed-in session for this");
-    const c = loadChannel(req);
-    repo.deleteChannel(wsOf(req), c.id);
-    ctx.audit(req, "channel_disconnected", { channelId: c.id });
+    const c = (await loadChannel(req));
+    (await repo.deleteChannel(wsOf(req), c.id));
+    (await ctx.audit(req, "channel_disconnected", { channelId: c.id }));
     res.sendStatus(204);
   });
 
-  route("post", "/v1/channels/:id/rotate-key", guard({ role: "admin" }), (req, res) => {
+  route("post", "/v1/channels/:id/rotate-key", guard({ role: "admin" }), async (req, res) => {
     if (req.principal.type === "apikey") throw new HttpError(403, "forbidden", "Use a signed-in session for this");
-    const c = loadChannel(req);
+    const c = (await loadChannel(req));
     const { key, keyHash, keyPrefix } = newRelayKey();
-    repo.rotateChannelKey(wsOf(req), c.id, { keyHash, keyPrefix });
-    ctx.audit(req, "channel_key_rotated", { channelId: c.id });
+    (await repo.rotateChannelKey(wsOf(req), c.id, { keyHash, keyPrefix }));
+    (await ctx.audit(req, "channel_key_rotated", { channelId: c.id }));
     res.json({ relayKey: key, keyPrefix }); // the old key stops working immediately
   });
 
-  route("post", "/v1/channels/:id/test", guard({ role: "admin" }), (req, res) => {
+  route("post", "/v1/channels/:id/test", guard({ role: "admin" }), async (req, res) => {
     if (req.principal.type === "apikey") throw new HttpError(403, "forbidden", "Use a signed-in session for this");
-    const c = loadChannel(req);
-    const w = repo.getWorkspace(wsOf(req));
+    const c = (await loadChannel(req));
+    const w = (await repo.getWorkspace(wsOf(req)));
     const issues = [];
     if (!c.lastSeenAt) issues.push({ code: "never_called", message: "ChatFlow has not called Helply yet. Paste the relay key into the property's AI settings, then send a test message in the widget." });
     else if (Date.now() - Date.parse(c.lastSeenAt) > DAY_MS) issues.push({ code: "stale", message: "ChatFlow has not called Helply in the last 24 hours. Check the key and that AI replies are switched on in ChatFlow." });
@@ -82,10 +82,10 @@ module.exports = (ctx) => {
   });
 
   // ── relay: called by the ChatFlow SERVER, never a browser ─────────────
-  const relayAuth = Object.assign((req, res, next) => {
+  const relayAuth = Object.assign(async (req, res, next) => {
     const header = req.get("authorization") || "";
     const key = header.startsWith("Bearer ") ? header.slice(7).trim() : "";
-    const ch = key.startsWith("hr_") ? repo.getChannelByKeyHash(sha256(key)) : null;
+    const ch = key.startsWith("hr_") ? (await repo.getChannelByKeyHash(sha256(key))) : null;
     if (!ch) return next(new HttpError(401, "invalid_relay_key", "Invalid relay key"));
     req.relay = { workspaceId: ch.workspaceId, channelId: ch.id };
     return next();
@@ -98,9 +98,9 @@ module.exports = (ctx) => {
     return v.trim();
   };
   /** Identity for a relayed message: verified against THIS workspace's secret, bound to this visitor if the token says so. */
-  const verifyIdentity = (w, token, visitorId) => {
+  const verifyIdentity = async (w, token, visitorId) => {
     if (typeof token !== "string" || !token) return null;
-    const v = verify(token, ctx.identitySecret(w), { maxAgeSeconds: config.tokenMaxAgeSeconds, visitorId, ...ctx.identityVerify(w) });
+    const v = verify(token, ctx.identitySecret(w), { maxAgeSeconds: config.tokenMaxAgeSeconds, visitorId, ...(await ctx.identityVerify(w)) });
     if (!v.ok) return null;
     const tenant = v.claims.tenant;
     if (tenant && tenant !== w.id && tenant !== w.slug) return null; // a token minted for another workspace is not ours
@@ -117,33 +117,33 @@ module.exports = (ctx) => {
     const languageHint = LANGS.has(b.languageHint) ? b.languageHint : undefined;
 
     const { workspaceId: ws, channelId } = req.relay;
-    const w = repo.getWorkspace(ws);
-    repo.touchChannel(ws, channelId);
-    const identity = verifyIdentity(w, b.identityToken, extVisitor);
+    const w = (await repo.getWorkspace(ws));
+    (await repo.touchChannel(ws, channelId));
+    const identity = await verifyIdentity(w, b.identityToken, extVisitor);
     const customerId = identity?.claims.userId || null;
     const customerName = identity?.claims.name || null;
 
-    const link = repo.getChannelConversation(ws, channelId, extConv);
-    let conv = link ? repo.getConversation(ws, link.conversationId) : null;
+    const link = (await repo.getChannelConversation(ws, channelId, extConv));
+    let conv = link ? (await repo.getConversation(ws, link.conversationId)) : null;
     if (conv?.customerId && customerId && conv.customerId !== customerId) {
       // A different verified customer is now using this chat: never mix their history. Start a new Helply conversation.
-      repo.addAudit(ws, { actorType: "system", action: "relay_identity_changed", detail: { channelId, externalConversationId: extConv } });
+      (await repo.addAudit(ws, { actorType: "system", action: "relay_identity_changed", detail: { channelId, externalConversationId: extConv } }));
       conv = null;
     }
     if (!conv) {
-      conv = repo.createConversation(ws, { customerId, customerName, language: languageHint || "en" });
+      conv = (await repo.createConversation(ws, { customerId, customerName, language: languageHint || "en" }));
     } else if (!conv.customerId && customerId) {
-      repo.bindConversationCustomer(ws, conv.id, customerId, customerName);
-      conv = repo.getConversation(ws, conv.id);
+      (await repo.bindConversationCustomer(ws, conv.id, customerId, customerName));
+      conv = (await repo.getConversation(ws, conv.id));
     }
-    repo.linkChannelConversation(ws, { channelId, externalConversationId: extConv, conversationId: conv.id, externalVisitorId: extVisitor, customerId: customerId ?? link?.customerId ?? null });
+    (await repo.linkChannelConversation(ws, { channelId, externalConversationId: extConv, conversationId: conv.id, externalVisitorId: extVisitor, customerId: customerId ?? link?.customerId ?? null }));
 
     const reply = (o = {}) => res.json({
       conversationId: conv.id, reply: null, handledBy: "none", needsHuman: false, verified: Boolean(identity), requiresAuth: false, ticketId: null, held: false, suppressed: null, ...o,
     });
-    if (conv.status === "human") { ctx.core.storeOnly(w, conv, message); return reply({ suppressed: "human_taken_over", needsHuman: true }); }
-    if (!w.settings.aiLive) { ctx.core.storeOnly(w, conv, message, { handoff: true }); return reply({ suppressed: "ai_paused", needsHuman: true }); }
-    if (b.agentOnline === true) { ctx.core.storeOnly(w, conv, message); return reply({ suppressed: "agent_online" }); }
+    if (conv.status === "human") { (await ctx.core.storeOnly(w, conv, message)); return reply({ suppressed: "human_taken_over", needsHuman: true }); }
+    if (!w.settings.aiLive) { (await ctx.core.storeOnly(w, conv, message, { handoff: true })); return reply({ suppressed: "ai_paused", needsHuman: true }); }
+    if (b.agentOnline === true) { (await ctx.core.storeOnly(w, conv, message)); return reply({ suppressed: "agent_online" }); }
     if (!llm.isConfigured()) throw new HttpError(503, "llm_not_configured", "Set GEMMA_API_KEY");
 
     const r = await ctx.core.converse({ workspace: w, identity, token: b.identityToken, conv, message, languageHint, visitorId: extVisitor });
@@ -153,33 +153,33 @@ module.exports = (ctx) => {
     });
   }));
 
-  route("post", "/v1/relay/events", ...relayGuards, (req, res) => {
+  route("post", "/v1/relay/events", ...relayGuards, async (req, res) => {
     const b = req.body || {};
     const extConv = idField(b.externalConversationId, "externalConversationId");
     if (!EVENT_TYPES.includes(b.type)) throw new HttpError(400, "invalid_event", `type must be one of: ${EVENT_TYPES.join(", ")}`);
     const { workspaceId: ws, channelId } = req.relay;
-    const link = repo.getChannelConversation(ws, channelId, extConv);
-    const conv = link && repo.getConversation(ws, link.conversationId);
+    const link = (await repo.getChannelConversation(ws, channelId, extConv));
+    const conv = link && (await repo.getConversation(ws, link.conversationId));
     if (!conv) throw new HttpError(404, "conversation_not_found", "Conversation not found");
-    repo.touchChannel(ws, channelId);
+    (await repo.touchChannel(ws, channelId));
     switch (b.type) {
       case "agent_joined":
-        repo.updateConversation(ws, conv.id, { status: "human", handedOff: true });
+        (await repo.updateConversation(ws, conv.id, { status: "human", handedOff: true }));
         ctx.notify(ws, "conversation.handoff", { conversationId: conv.id, channel: true });
         break;
       case "agent_message": {
         const text = typeof b.text === "string" ? scrubString(b.text.trim()).slice(0, 2000) : "";
         if (!text) throw new HttpError(400, "text_required", "agent_message needs text");
-        repo.addMessage(ws, conv.id, { role: "agent", text, english: conv.language === "en" ? text : null, language: conv.language, meta: { source: "chatflow" } });
-        repo.updateConversation(ws, conv.id, { status: "human", handedOff: true });
+        (await repo.addMessage(ws, conv.id, { role: "agent", text, english: conv.language === "en" ? text : null, language: conv.language, meta: { source: "chatflow" } }));
+        (await repo.updateConversation(ws, conv.id, { status: "human", handedOff: true }));
         ctx.notify(ws, "message.customer", { conversationId: conv.id });
         break;
       }
       case "conversation_closed":
-        repo.updateConversation(ws, conv.id, { status: "resolved" });
+        (await repo.updateConversation(ws, conv.id, { status: "resolved" }));
         break;
       case "conversation_reopened":
-        if (conv.status === "resolved") repo.updateConversation(ws, conv.id, { status: "ai" });
+        if (conv.status === "resolved") (await repo.updateConversation(ws, conv.id, { status: "ai" }));
         break;
       default: // agent_left: the conversation stays with a person until it is closed or reopened
         break;
@@ -188,26 +188,26 @@ module.exports = (ctx) => {
   });
 
   /** What people wrote in Helply for this channel's chats since `since`; ChatFlow shows each as an agent message. */
-  route("get", "/v1/relay/replies", ...relayGuards, (req, res) => {
+  route("get", "/v1/relay/replies", ...relayGuards, async (req, res) => {
     const since = typeof req.query.since === "string" && !Number.isNaN(Date.parse(req.query.since)) ? new Date(req.query.since).toISOString() : null;
     if (req.query.since !== undefined && !since) throw new HttpError(400, "invalid_request", "since must be an ISO date-time");
-    repo.touchChannel(req.relay.workspaceId, req.relay.channelId);
-    const data = repo.listRelayReplies(req.relay.workspaceId, req.relay.channelId, { since, limit: req.query.limit });
+    (await repo.touchChannel(req.relay.workspaceId, req.relay.channelId));
+    const data = (await repo.listRelayReplies(req.relay.workspaceId, req.relay.channelId, { since, limit: req.query.limit }));
     res.json({ data, cursor: data.length ? data[data.length - 1].sentAt : null });
   });
 
-  route("post", "/v1/relay/identify", ...relayGuards, (req, res) => {
+  route("post", "/v1/relay/identify", ...relayGuards, async (req, res) => {
     const b = req.body || {};
     const extVisitor = idField(b.externalVisitorId, "externalVisitorId");
-    const w = repo.getWorkspace(req.relay.workspaceId);
-    const v = verifyIdentity(w, b.identityToken, extVisitor);
-    repo.touchChannel(w.id, req.relay.channelId);
+    const w = (await repo.getWorkspace(req.relay.workspaceId));
+    const v = await verifyIdentity(w, b.identityToken, extVisitor);
+    (await repo.touchChannel(w.id, req.relay.channelId));
     res.json({ verified: Boolean(v), expiresAt: v ? new Date(v.claims.exp * 1000).toISOString() : null });
   });
 
-  route("get", "/v1/relay/config", ...relayGuards, (req, res) => {
-    const w = repo.getWorkspace(req.relay.workspaceId);
-    repo.touchChannel(w.id, req.relay.channelId);
+  route("get", "/v1/relay/config", ...relayGuards, async (req, res) => {
+    const w = (await repo.getWorkspace(req.relay.workspaceId));
+    (await repo.touchChannel(w.id, req.relay.channelId));
     res.json({ aiEnabled: w.settings.aiLive && llm.isConfigured(), fallbackMessage: ctx.core.HANDOFF_TEXT, languages: w.settings.languages });
   });
 };

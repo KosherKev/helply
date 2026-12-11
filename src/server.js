@@ -6,7 +6,7 @@ const { createGemma } = require("./llm/gemma");
 const { createKhaya } = require("./language/khaya");
 const { createLanguageLayer } = require("./language");
 const { createStore, DEFAULT_WORKSPACE_ID } = require("./store/store");
-const { openDb } = require("./db/db");
+const { openDriver } = require("./db");
 const { createSupportAgent } = require("./agent/supportAgent");
 const { HttpError } = require("./errors");
 const { DEMO_USERS, seedDemoKnowledge } = require("./demo/demo");
@@ -18,13 +18,20 @@ const { createMailer } = require("./mailer");
 const { getText } = require("./webhooks/ssrf");
 const crypto2 = require("node:crypto");
 
+/** Express 4 does not catch rejected promises: forward them to the error handler. Keeps `.rule` (read by the contract tests). */
+const asyncSafe = (fn) => (typeof fn !== "function" ? fn : Object.assign((req, res, next) => {
+  try {
+    const r = fn(req, res, next);
+    if (r && typeof r.catch === "function") r.catch(next);
+  } catch (e) { next(e); }
+}, fn.rule ? { rule: fn.rule } : {}));
 const ah = (fn) => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
 
 const buildApp = (config = load(), overrides = {}) => {
   const llm = overrides.llm || createGemma({ ...config.gemma });
   const khaya = overrides.khaya || createKhaya({ ...config.khaya });
   const language = overrides.language || createLanguageLayer({ khaya, llm });
-  const store = overrides.store || createStore({ db: openDb(config.dbPath || ":memory:") });
+  const store = overrides.store || createStore({ driver: openDriver({ databaseUrl: config.databaseUrl, dbPath: config.dbPath }) });
   const repo = store.repo;
   const fetchImpl = overrides.fetchImpl || fetch;
   // Secrets at rest. Demo mode may fall back to a fixed dev key; anything else must configure one.
@@ -37,11 +44,6 @@ const buildApp = (config = load(), overrides = {}) => {
 
   // The default workspace backs single-tenant self-hosting and the demo (env-configured secret and log source).
   const defaultEnabled = config.demoMode || Boolean(config.jwtSecret) || Boolean(config.consoleKey);
-  if (config.demoMode && !repo.getWorkspace(DEFAULT_WORKSPACE_ID).name.includes("KwikPay")) {
-    repo.db.prepare("UPDATE workspaces SET name = ?, slug = ? WHERE id = ?").run("KwikPay Shop", "demo-shop", DEFAULT_WORKSPACE_ID);
-    if (!overrides.store) seedDemoKnowledge(store.forWorkspace(DEFAULT_WORKSPACE_ID));
-  }
-
   const app = express();
   app.disable("x-powered-by");
   app.set("trust proxy", config.trustProxy);
@@ -70,7 +72,7 @@ const buildApp = (config = load(), overrides = {}) => {
   const routes = [];
   const route = (method, path, ...handlers) => {
     routes.push({ method: method.toUpperCase(), path, rule: handlers.map((h) => h.rule).find(Boolean) || null });
-    app[method](path, ...handlers);
+    app[method](path, ...handlers.map(asyncSafe));
   };
 
   const requireLlm = (req, res, next) => (llm.isConfigured() ? next() : next(new HttpError(503, "llm_not_configured", "Set GEMMA_API_KEY")));
@@ -83,33 +85,33 @@ const buildApp = (config = load(), overrides = {}) => {
     crawlPage: overrides.crawlPage || ((url) => getText(url, { allowHttp: config.allowInsecureWebhooks })),
     jobs: new Set(),
     /** Verification options for a workspace's customer tokens: its public key (public-key mode) or nothing (shared secret). */
-    identityVerify: (w) => {
-      const k = repo.getIdentityKey(w.id);
+    identityVerify: async (w) => {
+      const k = (await repo.getIdentityKey(w.id));
       return k.mode === "public_key" && k.publicKeyPem ? { publicKey: crypto2.createPublicKey(k.publicKeyPem), alg: k.alg } : {};
     },
     defaultWorkspaceId: DEFAULT_WORKSPACE_ID, defaultEnabled, requireLlm, ipLimiter, DEMO_USERS, hashPassword, randomToken,
     wsOf: (req) => req.principal.workspaceId,
-    audit: (req, action, detail = {}) => {
+    audit: async (req, action, detail = {}) => {
       const p = req.principal;
-      return repo.addAudit(p.workspaceId, { actorType: p.type === "user" ? "user" : p.type, actorId: p.userId || p.keyId || null, action, detail });
+      return (await repo.addAudit(p.workspaceId, { actorType: p.type === "user" ? "user" : p.type, actorId: p.userId || p.keyId || null, action, detail }));
     },
     notify: (ws, event, data) => {
       bus.emit(ws, event, data);
-      webhooks.emit(ws, event, data);
+      Promise.resolve(webhooks.emit(ws, event, data)).catch(() => {});
     },
     /** Workspace identity secret: env-backed for the default workspace, otherwise stored encrypted. */
     identitySecret: (w) => (w.id === DEFAULT_WORKSPACE_ID ? config.jwtSecret : w.identitySecretEnc ? vault.decrypt(w.identitySecretEnc) : ""),
     /** Workspace log source: stored (encrypted key) first, then env for the default workspace, else none (fail closed). */
-    logSourceFor: (w) => {
-      const src = repo.getLogSource(w.id);
+    logSourceFor: async (w) => {
+      const src = (await repo.getLogSource(w.id));
       if (src) return { baseUrl: src.baseUrl, apiKey: vault.decrypt(src.apiKeyEnc), service: src.service };
       return w.id === DEFAULT_WORKSPACE_ID ? config.cls : null;
     },
   };
 
-  app.use(auth.authenticate);
+  app.use(asyncSafe(auth.authenticate));
 
-  route("get", "/health", (req, res) => res.json({ ok: true, brand: config.brand, storage: !config.dbPath ? "memory" : config.dbDurable ? "durable" : "ephemeral" }));
+  route("get", "/health", (req, res) => res.json({ ok: true, brand: config.brand, storage: config.databaseUrl ? "durable" : !config.dbPath ? "memory" : config.dbDurable ? "durable" : "ephemeral" }));
 
   route("get", "/v1/config", (req, res) =>
     res.json({
@@ -166,20 +168,25 @@ const buildApp = (config = load(), overrides = {}) => {
   app.locals.ctx = ctx;
 
   /** Retention: drop messages older than each workspace's retentionDays. Called hourly by the entrypoint. */
-  app.locals.sweepRetention = () => {
-    for (const { id } of repo.db.prepare("SELECT id FROM workspaces").all()) {
-      const days = repo.getWorkspace(id).settings.retentionDays;
-      repo.purgeOlderThan(id, new Date(Date.now() - days * 86_400_000).toISOString());
+  app.locals.sweepRetention = async () => {
+    for (const id of await repo.listWorkspaceIds()) {
+      const days = (await repo.getWorkspace(id)).settings.retentionDays;
+      (await repo.purgeOlderThan(id, new Date(Date.now() - days * 86_400_000).toISOString()));
     }
   };
 
   // Demo accounts (fictional shop). Demo mode only.
   app.locals.ready = (async () => {
-    if (!config.demoMode || repo.getUserByEmail("owner@kwikpay.demo")) return;
+    await store.ready; // schema migrated and the default workspace exists
+    if (config.demoMode && !(await repo.getWorkspace(DEFAULT_WORKSPACE_ID)).name.includes("KwikPay")) {
+      await repo.renameWorkspace(DEFAULT_WORKSPACE_ID, "KwikPay Shop", "demo-shop");
+      if (!overrides.store) await seedDemoKnowledge(store.forWorkspace(DEFAULT_WORKSPACE_ID));
+    }
+    if (!config.demoMode || (await repo.getUserByEmail("owner@kwikpay.demo"))) return;
     const hash = await hashPassword(config.demoPassword);
     for (const [email, name, role] of [["owner@kwikpay.demo", "Efua Owusu", "owner"], ["agent@kwikpay.demo", "Yaw Darko", "agent"]]) {
-      const u = repo.createUser({ email, passwordHash: hash, name });
-      repo.addMembership(DEFAULT_WORKSPACE_ID, u.id, role);
+      const u = (await repo.createUser({ email, passwordHash: hash, name }));
+      (await repo.addMembership(DEFAULT_WORKSPACE_ID, u.id, role));
     }
   })();
 
@@ -190,16 +197,17 @@ if (require.main === module) {
   const env = require("./loadEnv").loadEnv();
   console.log(env.found ? `[helply] loaded ${env.loaded.length} variable(s) from .env` : "[helply] no .env file found; using the process environment");
   const config = load();
-  if (!config.dbPath) config.dbPath = ".data/helply.db";
+  if (!config.dbPath && !config.databaseUrl) config.dbPath = ".data/helply.db";
   if (!config.webDist && require("node:fs").existsSync(require("node:path").join(__dirname, "..", "web", "dist", "index.html"))) config.webDist = require("node:path").join(__dirname, "..", "web", "dist");
   if (!config.demoMode && !config.encryptionKey) console.warn("[helply] HELPLY_ENCRYPTION_KEY is not set: stored secrets will not survive a restart.");
-  if (!config.demoMode && !config.dbDurable) console.warn("[helply] HELPLY_DB_DURABLE is not true: if this host's disk is wiped on deploy or restart (Render without a Disk), every workspace is lost. Mount a persistent disk and set it.");
+  if (!config.demoMode && !config.databaseUrl && !config.dbDurable) console.warn("[helply] HELPLY_DB_DURABLE is not true: if this host's disk is wiped on deploy or restart (Render without a Disk), every workspace is lost. Mount a persistent disk and set it.");
   const app = buildApp(config);
-  app.locals.ready.then(() => {
+  app.locals.ready.catch((e) => { console.error(`[helply] storage failed to start: ${e.message}`); process.exit(1); });
+  app.locals.ready.then(async () => {
     // Daily consistent backup next to the database (on the same persistent disk); copy them off the host too.
-    if (config.backupDaily) {
+    if (config.backupDaily && !config.databaseUrl) { // Postgres is backed up by the host (Neon point-in-time restore) or scripts/backup.js
       const { backupDb, backupDirFor } = require("./db/backup");
-      const run = () => { try { backupDb(app.locals.ctx.repo.db, backupDirFor(config.dbPath), { keepDays: 7 }); } catch (e) { console.warn(`[helply] backup failed: ${e.message}`); } };
+      const run = () => { try { backupDb(app.locals.ctx.repo.driver.raw, backupDirFor(config.dbPath), { keepDays: 7 }); } catch (e) { console.warn(`[helply] backup failed: ${e.message}`); } };
       setTimeout(run, 60_000).unref();
       setInterval(run, 86_400_000).unref();
     }
@@ -207,15 +215,16 @@ if (require.main === module) {
     if (config.demoMode && process.env.DEMO_SEED !== "false") {
       const { seedDemoData } = require("./demo/seedData");
       const { ensureDemoLogs } = require("./demo/seedLogs");
-      if (seedDemoData({ repo: app.locals.ctx.repo, workspaceId: DEFAULT_WORKSPACE_ID })) console.log("[helply] demo data seeded (business details, FAQ, sample conversations)");
+      if ((await seedDemoData({ repo: app.locals.ctx.repo, workspaceId: DEFAULT_WORKSPACE_ID }))) console.log("[helply] demo data seeded (business details, FAQ, sample conversations)");
       const keep = (attempt = 1) => ensureDemoLogs({ baseUrl: config.cls.baseUrl, readKey: config.cls.apiKey, writeKey: config.cls.writeKey, service: config.cls.service }).then((r) => { if (r === "failed" && attempt < 4) setTimeout(() => keep(attempt + 1), 60_000 * attempt).unref(); });
       keep();
       setInterval(() => keep(), 30 * 60_000).unref();
     }
-    app.locals.sweepRetention();
-    setInterval(() => app.locals.sweepRetention(), 3_600_000).unref();
+    const sweep = () => app.locals.sweepRetention().catch((e) => console.warn(`[helply] retention sweep failed: ${e.message}`));
+    await sweep();
+    setInterval(sweep, 3_600_000).unref();
     app.listen(config.port, () => {
-      console.log(`[helply] listening on :${config.port}  demo=${config.demoMode}  model=${config.gemma.model}  db=${config.dbPath}`);
+      console.log(`[helply] listening on :${config.port}  demo=${config.demoMode}  model=${config.gemma.model}  db=${config.databaseUrl ? "postgres" : config.dbPath}`);
       if (config.demoMode) console.warn("[helply] DEMO_MODE is on. Never run this in production.");
     });
   });

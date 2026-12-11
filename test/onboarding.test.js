@@ -27,7 +27,7 @@ test("a new workspace starts paused and the checklist is computed from real stat
   const { s } = await setup();
   try {
     const o = await s.register("Acme", undefined, { live: false });
-    assert.equal(s.repo.getWorkspace(o.ws).settings.aiLive, false);
+    assert.equal((await s.repo.getWorkspace(o.ws)).settings.aiLive, false);
     let ob = (await s.call("/v1/onboarding", { token: o.token })).data;
     assert.equal(ob.total, 9);
     assert.equal(ob.live, false);
@@ -109,7 +109,7 @@ test("go-live is refused until the required steps are done, then switches the AI
     assert.match(early.data.error.message, /Connect the log source/);
     const viaPatch = await s.call("/v1/workspace", { method: "PATCH", token: o.token, body: { settings: { aiLive: true } } });
     assert.equal(viaPatch.status, 409, "the settings switch obeys the same gate");
-    assert.equal(s.repo.getWorkspace(o.ws).settings.aiLive, false);
+    assert.equal((await s.repo.getWorkspace(o.ws)).settings.aiLive, false);
 
     await s.call("/v1/log-source", { method: "PUT", token: o.token, body: { baseUrl: "http://logs.test", apiKey: "k", service: "svc" } });
     await s.call("/v1/log-source/test", { method: "POST", token: o.token });

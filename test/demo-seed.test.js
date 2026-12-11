@@ -11,15 +11,15 @@ const silent = { log() {}, warn() {} };
 test("demo data seeds once into an empty workspace and fills the dashboard", async () => {
   const store = createStore();
   const repo = store.repo;
-  assert.equal(seedDemoData({ repo, workspaceId: DEFAULT_WORKSPACE_ID }), true);
-  assert.equal(seedDemoData({ repo, workspaceId: DEFAULT_WORKSPACE_ID }), false, "idempotent");
-  assert.equal(repo.getBusinessProfile(DEFAULT_WORKSPACE_ID).name, "KwikPay Shop");
-  assert.equal(repo.listFaqs(DEFAULT_WORKSPACE_ID).data.length, 5);
-  assert.equal(repo.listConversations(DEFAULT_WORKSPACE_ID).data.length, 2);
-  assert.equal(repo.listTickets(DEFAULT_WORKSPACE_ID).data.length, 2);
-  assert.equal(repo.listIssues(DEFAULT_WORKSPACE_ID).data.length, 1);
-  assert.equal(repo.listGaps(DEFAULT_WORKSPACE_ID).data.length, 1);
-  assert.equal(repo.inboxCounts(DEFAULT_WORKSPACE_ID).needsHuman, 1);
+  assert.equal(await seedDemoData({ repo, workspaceId: DEFAULT_WORKSPACE_ID }), true);
+  assert.equal(await seedDemoData({ repo, workspaceId: DEFAULT_WORKSPACE_ID }), false, "idempotent");
+  assert.equal((await repo.getBusinessProfile(DEFAULT_WORKSPACE_ID)).name, "KwikPay Shop");
+  assert.equal((await repo.listFaqs(DEFAULT_WORKSPACE_ID)).data.length, 5);
+  assert.equal((await repo.listConversations(DEFAULT_WORKSPACE_ID)).data.length, 2);
+  assert.equal((await repo.listTickets(DEFAULT_WORKSPACE_ID)).data.length, 2);
+  assert.equal((await repo.listIssues(DEFAULT_WORKSPACE_ID)).data.length, 1);
+  assert.equal((await repo.listGaps(DEFAULT_WORKSPACE_ID)).data.length, 1);
+  assert.equal((await repo.inboxCounts(DEFAULT_WORKSPACE_ID)).needsHuman, 1);
 });
 
 test("the seeded demo data is visible through the real API for the demo owner", async () => {

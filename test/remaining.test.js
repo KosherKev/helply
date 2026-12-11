@@ -27,7 +27,7 @@ test("public-key identity: RS256 and ES256 verify; HS256, none and the wrong key
     const o = await s.register("Alpha");
     await s.call("/v1/log-source", { method: "PUT", token: o.token, body: { baseUrl: "http://logs.test", apiKey: "k", service: "svc" } });
     const say = (token) => s.call("/v1/support/message", { method: "POST", body: { message: "My MoMo payment failed", token, publicKey: o.workspace.publicKey } });
-    const secret = s.ctx.identitySecret(s.repo.getWorkspace(o.ws));
+    const secret = s.ctx.identitySecret((await s.repo.getWorkspace(o.ws)));
     const hs = sign({ sub: "usr_ama", tenant: o.ws }, secret, { ttlSeconds: 600 });
     assert.equal((await say(hs)).data.verified, true, "shared-secret mode accepts HS256");
     assert.equal((await say(signAsym("RS256", rsa.privateKey, { sub: "usr_ama", tenant: o.ws }))).data.verified, false, "...and rejects RS256");
@@ -109,20 +109,20 @@ test("website indexing: blocked URLs refused, pages become searchable knowledge,
     assert.equal(site.status, "ready");
     assert.equal(site.pages, 2);
     assert.ok(site.lastIndexedAt);
-    assert.match(s.repo.retrieve(a.ws, "returns accepted within seven days", 1)[0].text, /seven days/);
-    assert.equal(s.repo.retrieve(b.ws, "returns accepted within seven days", 1).length, 0, "other workspace cannot retrieve it");
+    assert.match((await s.repo.retrieve(a.ws, "returns accepted within seven days", 1))[0].text, /seven days/);
+    assert.equal((await s.repo.retrieve(b.ws, "returns accepted within seven days", 1)).length, 0, "other workspace cannot retrieve it");
     assert.equal((await s.call("/v1/knowledge/sites", { token: b.token })).data.data.length, 0);
     assert.equal((await s.call(`/v1/knowledge/sites/${site.id}/reindex`, { method: "POST", token: b.token })).status, 404);
     pages["https://shop.example/returns"] = "<title>Returns</title><p>Returns are now accepted within fourteen days of delivery for all items.</p>";
     await s.call(`/v1/knowledge/sites/${site.id}/reindex`, { method: "POST", token: a.token });
     await Promise.all([...s.ctx.jobs]);
-    assert.match(s.repo.retrieve(a.ws, "returns accepted fourteen days", 1)[0].text, /fourteen/);
-    assert.equal(s.repo.listKnowledge(a.ws).length, 2, "reindex replaces, never duplicates");
+    assert.match((await s.repo.retrieve(a.ws, "returns accepted fourteen days", 1))[0].text, /fourteen/);
+    assert.equal((await s.repo.listKnowledge(a.ws)).length, 2, "reindex replaces, never duplicates");
     const agent = await s.addMember(a, "agent");
     assert.equal((await s.call("/v1/knowledge/sites", { token: agent.token })).status, 200);
     assert.equal((await s.call("/v1/knowledge/sites", { method: "POST", token: agent.token, body: { url: "https://x.example" } })).status, 403);
     assert.equal((await s.call(`/v1/knowledge/sites/${site.id}`, { method: "DELETE", token: a.token })).status, 204);
-    assert.equal(s.repo.listKnowledge(a.ws).length, 0, "its documents go with it");
+    assert.equal((await s.repo.listKnowledge(a.ws)).length, 0, "its documents go with it");
     const bad = await s.call("/v1/knowledge/sites", { method: "POST", token: a.token, body: { url: "https://down.example/" } });
     await Promise.all([...s.ctx.jobs]);
     assert.equal((await s.call("/v1/knowledge/sites", { token: a.token })).data.data.find((x) => x.id === bad.data.id).status, "ready", "a 404 site is ready with no pages");
@@ -145,7 +145,7 @@ test("password reset: always 202, single use, one hour, ends every session, rate
     assert.deepEqual(r.data, { ok: true });
     assert.equal(sent.length, 1);
     const token = /token=(hp_[\w-]+)/.exec(sent[0].text)[1];
-    assert.ok(!JSON.stringify(s.repo.db.prepare("SELECT * FROM password_resets").all()).includes(token), "stored hashed");
+    assert.ok(!JSON.stringify((await s.repo.driver.all("SELECT * FROM password_resets", []))).includes(token), "stored hashed");
     assert.equal((await s.call("/v1/auth/reset-password", { method: "POST", body: { token, password: "short" } })).status, 400);
     assert.equal((await s.call("/v1/auth/reset-password", { method: "POST", body: { token: "hp_wrong", password: "a-brand-new-password" } })).data.error.code, "invalid_token");
     assert.equal((await s.call("/v1/auth/me", { token: o.token })).status, 200);
@@ -154,7 +154,7 @@ test("password reset: always 202, single use, one hour, ends every session, rate
     assert.equal((await s.call("/v1/auth/reset-password", { method: "POST", body: { token, password: "another-new-password" } })).status, 400, "single use");
     assert.equal((await s.call("/v1/auth/login", { method: "POST", body: { email: "owner@acme.test", password: "correct-horse-battery" } })).status, 401);
     assert.equal((await s.call("/v1/auth/login", { method: "POST", body: { email: "owner@acme.test", password: "a-brand-new-password" } })).status, 200);
-    s.repo.db.prepare("UPDATE password_resets SET used_at = NULL, expires_at = ?").run(new Date(Date.now() - 1000).toISOString());
+    await s.repo.driver.run("UPDATE password_resets SET used_at = NULL, expires_at = ?", [new Date(Date.now() - 1000).toISOString()]);
     assert.equal((await s.call("/v1/auth/reset-password", { method: "POST", body: { token, password: "yet-another-password" } })).status, 400, "expired");
     await ask("owner@acme.test"); await ask("owner@acme.test");
     const before = sent.length;
@@ -173,7 +173,7 @@ test("customers list and detail; notify-fixed hands the list to a webhook and ne
     await s.call("/v1/log-source", { method: "PUT", token: o.token, body: { baseUrl: "http://logs.test", apiKey: "k", service: "svc" } });
     const say = async (u) => s.call("/v1/support/message", { method: "POST", body: { message: "My MoMo payment failed", token: (await s.call("/v1/identity/tokens", { method: "POST", token: o.token, body: { userId: u, name: u } })).data.token } });
     await say("usr_ama"); await say("usr_ama"); await say("usr_kofi");
-    s.repo.createTicket(o.ws, { title: "anon", rootCause: { summary: "Gateway timeout.", suggestedFix: "x", citedLines: [], confidence: 1 } }); // a ticket with no customer
+    (await s.repo.createTicket(o.ws, { title: "anon", rootCause: { summary: "Gateway timeout.", suggestedFix: "x", citedLines: [], confidence: 1 } })); // a ticket with no customer
     const list = (await s.call("/v1/customers", { token: o.token })).data;
     assert.equal(list.data.length, 2);
     const ama = list.data.find((c) => c.id === "usr_ama");

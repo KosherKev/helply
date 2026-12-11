@@ -27,12 +27,12 @@ module.exports = (ctx) => {
   };
 
   // ── business profile ──────────────────────────────────────────────────
-  route("get", "/v1/business-profile", guard({ role: "agent" }), (req, res) => {
+  route("get", "/v1/business-profile", guard({ role: "agent" }), async (req, res) => {
     userOnly(req);
-    res.json(repo.getBusinessProfile(ctx.wsOf(req)));
+    res.json((await repo.getBusinessProfile(ctx.wsOf(req))));
   });
 
-  route("put", "/v1/business-profile", guard({ role: "admin" }), (req, res) => {
+  route("put", "/v1/business-profile", guard({ role: "admin" }), async (req, res) => {
     userOnly(req);
     const b = req.body || {};
     const email = text(b.contactEmail, "contactEmail", { max: 254, nullable: true });
@@ -49,14 +49,14 @@ module.exports = (ctx) => {
     try { new Intl.DateTimeFormat("en", { timeZone: timezone }); } catch { throw new HttpError(400, "invalid_request", "timezone is not a valid IANA timezone"); }
     timezone = String(timezone);
     // Company text is trusted input to the model, but personal data and secrets still never get stored in it.
-    const profile = repo.putBusinessProfile(ctx.wsOf(req), {
+    const profile = (await repo.putBusinessProfile(ctx.wsOf(req), {
       name: scrubString(text(b.name, "name", { min: 1, max: 80, required: true })),
       about: scrubString(text(b.about, "about", { max: 1000 })),
       website, hours: text(b.hours, "hours", { max: 200, nullable: true }), timezone,
       contactEmail: email, contactPhone: text(b.contactPhone, "contactPhone", { max: 40, nullable: true }), languages, tone: b.tone || "friendly",
       escalation: { email: escEmail, phone: text(eb.phone, "escalation.phone", { max: 40, nullable: true }), whatsapp: text(eb.whatsapp, "escalation.whatsapp", { max: 40, nullable: true }) },
-    });
-    ctx.audit(req, "business_profile_changed", {});
+    }));
+    (await ctx.audit(req, "business_profile_changed", {}));
     res.json(profile);
   });
 
@@ -79,30 +79,30 @@ module.exports = (ctx) => {
     }
     return out;
   };
-  const loadFaq = (req) => {
-    const f = repo.getFaq(ctx.wsOf(req), req.params.id);
+  const loadFaq = async (req) => {
+    const f = (await repo.getFaq(ctx.wsOf(req), req.params.id));
     if (!f) throw new HttpError(404, "not_found", "FAQ entry not found");
     return f;
   };
 
-  route("get", "/v1/faqs", guard({ role: "agent" }), (req, res) => {
+  route("get", "/v1/faqs", guard({ role: "agent" }), async (req, res) => {
     userOnly(req);
     const { q, language, enabled, limit, cursor } = req.query;
-    res.json(repo.listFaqs(ctx.wsOf(req), { q: q && String(q).slice(0, 100), language, enabled, limit, cursor }));
+    res.json((await repo.listFaqs(ctx.wsOf(req), { q: q && String(q).slice(0, 100), language, enabled, limit, cursor })));
   });
 
-  route("post", "/v1/faqs", guard({ role: "admin" }), (req, res) => {
+  route("post", "/v1/faqs", guard({ role: "admin" }), async (req, res) => {
     userOnly(req);
     const ws = ctx.wsOf(req);
     const f = faqFields(req.body || {});
-    if (repo.countFaqs(ws) >= MAX_FAQS) throw new HttpError(409, "faq_limit", `A workspace can have up to ${MAX_FAQS} FAQ entries`);
-    if (repo.faqExists(ws, f.question)) throw new HttpError(409, "faq_exists", "An FAQ entry with that question already exists");
-    const created = repo.createFaq(ws, f);
-    ctx.audit(req, "faq_created", { faqId: created.id });
+    if ((await repo.countFaqs(ws)) >= MAX_FAQS) throw new HttpError(409, "faq_limit", `A workspace can have up to ${MAX_FAQS} FAQ entries`);
+    if ((await repo.faqExists(ws, f.question))) throw new HttpError(409, "faq_exists", "An FAQ entry with that question already exists");
+    const created = (await repo.createFaq(ws, f));
+    (await ctx.audit(req, "faq_created", { faqId: created.id }));
     res.status(201).json(created);
   });
 
-  route("post", "/v1/faqs/import", guard({ role: "admin" }), (req, res) => {
+  route("post", "/v1/faqs/import", guard({ role: "admin" }), async (req, res) => {
     userOnly(req);
     const ws = ctx.wsOf(req);
     const { filename, contentBase64 } = req.body || {};
@@ -117,37 +117,37 @@ module.exports = (ctx) => {
     let created = 0;
     let skipped = 0;
     const errors = [];
-    rows.forEach((r, i) => {
+    for (const [i, r] of rows.entries()) {
       const rowNo = i + 2;
       try {
         const f = faqFields({ question: r[qi], answer: r[ai], ...(li >= 0 && r[li]?.trim() ? { language: r[li].trim() } : {}), ...(ti >= 0 && r[ti]?.trim() ? { tags: r[ti].split(/[;,]/).map((t) => t.trim()).filter(Boolean) } : {}) });
-        if (repo.faqExists(ws, f.question)) { skipped += 1; return; }
-        if (repo.countFaqs(ws) >= MAX_FAQS) { errors.push({ row: rowNo, message: `FAQ limit of ${MAX_FAQS} reached` }); return; }
-        repo.createFaq(ws, { ...f, source: "import" });
+        if ((await repo.faqExists(ws, f.question))) { skipped += 1; continue; }
+        if ((await repo.countFaqs(ws)) >= MAX_FAQS) { errors.push({ row: rowNo, message: `FAQ limit of ${MAX_FAQS} reached` }); continue; }
+        (await repo.createFaq(ws, { ...f, source: "import" }));
         created += 1;
       } catch (e) {
         errors.push({ row: rowNo, message: e instanceof HttpError ? e.message : "could not read this row" });
       }
-    });
-    ctx.audit(req, "faq_imported", { created, skipped, errors: errors.length });
+    }
+    (await ctx.audit(req, "faq_imported", { created, skipped, errors: errors.length }));
     res.json({ created, skipped, errors: errors.slice(0, 50) });
   });
 
-  route("put", "/v1/faqs/:id", guard({ role: "admin" }), (req, res) => {
+  route("put", "/v1/faqs/:id", guard({ role: "admin" }), async (req, res) => {
     userOnly(req);
-    const cur = loadFaq(req);
+    const cur = (await loadFaq(req));
     const patch = faqFields(req.body || {}, { partial: true });
-    if (patch.question && patch.question.toLowerCase() !== cur.question.toLowerCase() && repo.faqExists(ctx.wsOf(req), patch.question)) throw new HttpError(409, "faq_exists", "An FAQ entry with that question already exists");
-    const out = repo.updateFaq(ctx.wsOf(req), cur.id, patch);
-    ctx.audit(req, "faq_updated", { faqId: cur.id });
+    if (patch.question && patch.question.toLowerCase() !== cur.question.toLowerCase() && (await repo.faqExists(ctx.wsOf(req), patch.question))) throw new HttpError(409, "faq_exists", "An FAQ entry with that question already exists");
+    const out = (await repo.updateFaq(ctx.wsOf(req), cur.id, patch));
+    (await ctx.audit(req, "faq_updated", { faqId: cur.id }));
     res.json(out);
   });
 
-  route("delete", "/v1/faqs/:id", guard({ role: "admin" }), (req, res) => {
+  route("delete", "/v1/faqs/:id", guard({ role: "admin" }), async (req, res) => {
     userOnly(req);
-    const cur = loadFaq(req);
-    repo.deleteFaq(ctx.wsOf(req), cur.id);
-    ctx.audit(req, "faq_deleted", { faqId: cur.id });
+    const cur = (await loadFaq(req));
+    (await repo.deleteFaq(ctx.wsOf(req), cur.id));
+    (await ctx.audit(req, "faq_deleted", { faqId: cur.id }));
     res.sendStatus(204);
   });
 };

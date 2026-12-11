@@ -14,11 +14,11 @@ module.exports = (ctx) => {
   const { repo, agent } = ctx;
 
   /** Store the customer's message without any AI work (person is handling it, or the AI is paused/suppressed). */
-  const storeOnly = (w, conv, message, { handoff = false } = {}) => {
-    const m = repo.addMessage(w.id, conv.id, { role: "customer", text: scrubText(message), english: null, language: conv.language });
+  const storeOnly = async (w, conv, message, { handoff = false } = {}) => {
+    const m = (await repo.addMessage(w.id, conv.id, { role: "customer", text: scrubText(message), english: null, language: conv.language }));
     if (handoff && conv.status !== "human") {
       const wasHandedOff = conv.handedOff;
-      repo.updateConversation(w.id, conv.id, { status: "needs_human", handedOff: true });
+      (await repo.updateConversation(w.id, conv.id, { status: "needs_human", handedOff: true }));
       if (!wasHandedOff) ctx.notify(w.id, "conversation.handoff", { conversationId: conv.id, customerId: conv.customerId });
     }
     ctx.notify(w.id, "message.customer", { conversationId: conv.id });
@@ -32,26 +32,26 @@ module.exports = (ctx) => {
     const message = scrubText(rawMessage);
     const customerId = identity?.claims.userId || null;
     const customerName = identity?.claims.name || null;
-    const history = repo.listMessages(w.id, conv.id, { limit: 12, sentOnly: true, latest: true }).map((m) => ({ role: m.role === "customer" ? "customer" : "assistant", text: m.english || m.text }));
+    const history = (await repo.listMessages(w.id, conv.id, { limit: 12, sentOnly: true, latest: true })).map((m) => ({ role: m.role === "customer" ? "customer" : "assistant", text: m.english || m.text }));
     const settings = w.settings;
     // The customer's message is saved BEFORE any model or log work, so a failure further down can never lose it.
-    const customerMsg = repo.addMessage(w.id, conv.id, { role: "customer", text: message, english: null, language: conv.language });
+    const customerMsg = (await repo.addMessage(w.id, conv.id, { role: "customer", text: message, english: null, language: conv.language }));
     let result;
     try {
       result = await agent.handleMessage({
         text: message, token: identity ? token : undefined, languageHint,
         ctx: {
-          store: ctx.store.forWorkspace(w.id), cls: ctx.logSourceFor(w), jwtSecret: ctx.identitySecret(w), identityKey: ctx.identityVerify(w), trustedIdentity, roundTripThreshold: settings.escalationThreshold, tone: repo.getBusinessProfile(w.id).tone, playbooks: repo.listPlaybooks(w.id), rules: repo.getHandoffRules(w.id),
+          store: ctx.store.forWorkspace(w.id), cls: (await ctx.logSourceFor(w)), jwtSecret: ctx.identitySecret(w), identityKey: (await ctx.identityVerify(w)), trustedIdentity, roundTripThreshold: settings.escalationThreshold, tone: (await repo.getBusinessProfile(w.id)).tone, playbooks: (await repo.listPlaybooks(w.id)), rules: (await repo.getHandoffRules(w.id)),
           history, conversationId: conv.id, visitorId,
-          audit: ({ action, detail }) => repo.addAudit(w.id, { actorType: "customer", actorId: customerId, action, detail: test ? { ...detail, test: true } : detail }),
+          audit: async ({ action, detail }) => (await repo.addAudit(w.id, { actorType: "customer", actorId: customerId, action, detail: test ? { ...detail, test: true } : detail })),
         },
       });
     } catch (err) {
       if (err instanceof HttpError) throw err;
       // Model, translation or storage failed: the customer still gets an answer and a person gets a ticket.
-      repo.addAudit(w.id, { actorType: "system", action: "pipeline_error", detail: { conversationId: conv.id, error: err?.name || "Error", ...(test ? { test: true } : {}) } });
+      (await repo.addAudit(w.id, { actorType: "system", action: "pipeline_error", detail: { conversationId: conv.id, error: err?.name || "Error", ...(test ? { test: true } : {}) } }));
       const lang = languageHint || conv.language || "en";
-      const ticket = ctx.store.forWorkspace(w.id).recordTicket({ conversationId: conv.id, title: "Assistant could not process a message", userId: customerId, language: lang, customerMessage: message, replyEnglish: FALLBACK.handoff, status: "needs_human" });
+      const ticket = (await ctx.store.forWorkspace(w.id).recordTicket({ conversationId: conv.id, title: "Assistant could not process a message", userId: customerId, language: lang, customerMessage: message, replyEnglish: FALLBACK.handoff, status: "needs_human" }));
       result = {
         verified: Boolean(identity), user: identity ? { id: customerId, name: customerName } : null, requiresAuth: false, needsHuman: true,
         understanding: { language: lang, languageName: ctx.language.names[lang] || lang, english: message, intent: "other" },
@@ -61,25 +61,25 @@ module.exports = (ctx) => {
     }
 
     const lang = result.understanding.language;
-    repo.updateMessage(w.id, customerMsg.id, { english: result.understanding.english, language: lang, intent: result.understanding.intent, meta: { understanding: result.understanding } });
+    (await repo.updateMessage(w.id, customerMsg.id, { english: result.understanding.english, language: lang, intent: result.understanding.intent, meta: { understanding: result.understanding } }));
     const held = Boolean(result.roundTrip?.reviewRecommended && settings.holdFlaggedReplies);
-    const ai = repo.addMessage(w.id, conv.id, {
+    const ai = (await repo.addMessage(w.id, conv.id, {
       role: "ai", text: result.reply.text, english: result.reply.english, language: lang, status: held ? "pending_review" : "sent",
       reviewRecommended: Boolean(result.roundTrip?.reviewRecommended),
       meta: { roundTrip: result.roundTrip, evidence: result.evidence, rootCause: result.rootCause, trace: result.trace, ticketId: result.ticketId, needsHuman: result.needsHuman, requiresAuth: result.requiresAuth, understanding: result.understanding },
-    });
+    }));
     const wasHandedOff = conv.handedOff;
-    repo.updateConversation(w.id, conv.id, {
+    (await repo.updateConversation(w.id, conv.id, {
       language: lang, status: result.needsHuman || conv.status === "needs_human" ? "needs_human" : "ai", handedOff: wasHandedOff || result.needsHuman,
       firstResponseMs: conv.firstResponseMs ?? result.trace[result.trace.length - 1]?.ms ?? null, customerName: customerName || conv.customerName,
-    });
+    }));
 
     // A question nobody could answer is a knowledge gap, unless this was a test run or the customer asked for a person.
     if (!test && result.trace.some((t) => t.step === "knowledge" && t.answered === false) && result.understanding.intent !== "human_request") {
-      repo.recordGap(w.id, { question: result.understanding.english, language: lang, conversationId: conv.id });
+      (await repo.recordGap(w.id, { question: result.understanding.english, language: lang, conversationId: conv.id }));
     }
     if (result.ticketId) {
-      const t = repo.getTicket(w.id, result.ticketId);
+      const t = (await repo.getTicket(w.id, result.ticketId));
       if (result.ticketCreated) notify(w.id, "ticket.created", { ticket: t });
       if (t.status === "needs_human" && (result.ticketCreated || result.ticketEscalated)) notify(w.id, "ticket.needs_human", { ticket: t });
     }

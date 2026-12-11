@@ -67,8 +67,8 @@ test("identity tokens: minted with an API key, signed with the workspace's own s
     const keyA = (await s.call("/v1/api-keys", { method: "POST", token: a.token, body: { name: "mint", scopes: ["identity:mint"] } })).data.key;
     const r = await s.call("/v1/identity/tokens", { method: "POST", token: keyA, body: { userId: "usr_1", name: "Ama" } });
     assert.equal(r.status, 200);
-    const secretA = s.ctx.identitySecret(s.repo.getWorkspace(a.ws));
-    const secretB = s.ctx.identitySecret(s.repo.getWorkspace(b.ws));
+    const secretA = s.ctx.identitySecret((await s.repo.getWorkspace(a.ws)));
+    const secretB = s.ctx.identitySecret((await s.repo.getWorkspace(b.ws)));
     assert.notEqual(secretA, secretB);
     const ok = verify(r.data.token, secretA);
     assert.equal(ok.ok, true);
@@ -90,7 +90,7 @@ test("log-source key is encrypted at rest and masked on read; unsafe URLs are re
     assert.equal(put.status, 200);
     assert.equal(put.data.apiKeyMasked.endsWith("1234"), true);
     assert.ok(!JSON.stringify(put.data).includes("super_secret"));
-    const raw = s.repo.db.prepare("SELECT api_key_enc FROM log_sources").get().api_key_enc;
+    const raw = (await s.repo.driver.get("SELECT api_key_enc FROM log_sources", [])).api_key_enc;
     assert.ok(!raw.includes("super_secret"));
     assert.ok(raw.startsWith("v1."));
   } finally { await s.close(); }

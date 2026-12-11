@@ -15,19 +15,19 @@ const SCOPES = ["identity:mint", "conversations:read", "tickets:read", "tickets:
 
 const createAuth = ({ repo, config, defaultWorkspaceId }) => {
   /** Resolves req.principal (or null). Never throws for a missing credential; guards decide. */
-  const authenticate = (req, res, next) => {
+  const authenticate = async (req, res, next) => {
     req.principal = null;
     const header = req.get("authorization") || "";
     const bearer = header.startsWith("Bearer ") ? header.slice(7).trim() : "";
     if (bearer.startsWith("hk_")) {
-      const key = repo.getApiKeyByHash(sha256(bearer));
+      const key = (await repo.getApiKeyByHash(sha256(bearer)));
       if (key) {
-        repo.touchApiKey(key.id);
+        (await repo.touchApiKey(key.id));
         req.principal = { type: "apikey", workspaceId: key.workspaceId, keyId: key.id, scopes: key.scopes, role: null };
       }
     } else if (bearer) {
-      const s = repo.getSessionByHash(sha256(bearer));
-      const m = s && repo.getMembership(s.workspace_id, s.user_id); // role is read live, so removal/demotion is immediate
+      const s = (await repo.getSessionByHash(sha256(bearer)));
+      const m = s && (await repo.getMembership(s.workspace_id, s.user_id)); // role is read live, so removal/demotion is immediate
       if (s && m) req.principal = { type: "user", workspaceId: s.workspace_id, userId: s.user_id, role: m.role, sessionHash: sha256(bearer) };
     } else if (config.consoleKey && safeEqual(req.get("x-console-key") || "", config.consoleKey)) {
       req.principal = { type: "console", workspaceId: defaultWorkspaceId, role: "admin", scopes: SCOPES };
@@ -56,9 +56,9 @@ const createAuth = ({ repo, config, defaultWorkspaceId }) => {
     return next();
   }, { rule: { role, scope, legacyOpen } }); // the rule is read by the contract/authorization tests
 
-  const createSession = (userId, workspaceId) => {
+  const createSession = async (userId, workspaceId) => {
     const token = randomToken("hs_");
-    repo.createSession({ tokenHash: sha256(token), userId, ws: workspaceId, expiresAt: new Date(Date.now() + SESSION_TTL_MS).toISOString() });
+    (await repo.createSession({ tokenHash: sha256(token), userId, ws: workspaceId, expiresAt: new Date(Date.now() + SESSION_TTL_MS).toISOString() }));
     return { token, expiresAt: new Date(Date.now() + SESSION_TTL_MS).toISOString() };
   };
 

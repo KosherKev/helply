@@ -193,7 +193,7 @@ test("feedback and quality summary", async () => {
     assert.equal(q.goodRate, 0.5);
     assert.equal(q.answeredFromLogs, 0.5);
     assert.deepEqual(q.handoffReasons, [{ reason: "knowledge_miss", count: 1 }]);
-    const stored = s.repo.db.prepare("SELECT note FROM message_feedback WHERE note IS NOT NULL").all();
+    const stored = (await s.repo.driver.all("SELECT note FROM message_feedback WHERE note IS NOT NULL", []));
     assert.ok(stored.every((x) => !x.note.includes("x@y.example")));
     assert.equal((await s.call("/v1/analytics/quality", { token: other.token })).data.ratedReplies, 0);
   } finally { await s.close(); }

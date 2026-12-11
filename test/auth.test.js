@@ -29,10 +29,10 @@ test("passwords are scrypt-hashed and session tokens are stored only as SHA-256 
   const s = await boot();
   try {
     const a = await s.register("Acme", "hash@acme.test");
-    const u = s.repo.getUserByEmail("hash@acme.test");
+    const u = (await s.repo.getUserByEmail("hash@acme.test"));
     assert.ok(u.password_hash.startsWith("scrypt$"));
     assert.ok(!u.password_hash.includes("correct-horse-battery"));
-    const rows = s.repo.db.prepare("SELECT token_hash FROM sessions").all();
+    const rows = (await s.repo.driver.all("SELECT token_hash FROM sessions", []));
     assert.ok(rows.some((r) => r.token_hash === sha256(a.token)));
     assert.ok(!rows.some((r) => r.token_hash === a.token));
   } finally { await s.close(); }

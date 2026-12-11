@@ -29,6 +29,6 @@ const DEMO_KNOWLEDGE = [
   },
 ];
 
-const seedDemoKnowledge = (store) => DEMO_KNOWLEDGE.forEach((d) => store.addKnowledge(d));
+const seedDemoKnowledge = async (store) => { for (const d of DEMO_KNOWLEDGE) await store.addKnowledge(d); };
 
 module.exports = { DEMO_USERS, seedDemoKnowledge };

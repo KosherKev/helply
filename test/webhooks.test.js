@@ -57,7 +57,7 @@ test("signature is HMAC-SHA256 over timestamp.body and verifiable by the receive
     const svc = createWebhookService({ repo: s.repo, vault: s.ctx.vault, send });
     const created = (await s.call("/v1/webhooks", { method: "POST", token: o.token, body: { url: "https://hooks.example.com/in", events: ["ticket.created"] } })).data;
     assert.ok(created.secret.startsWith("whsec_"));
-    const hook = s.repo.getWebhook(o.ws, created.id);
+    const hook = (await s.repo.getWebhook(o.ws, created.id));
     const out = await svc.deliver(o.ws, hook, "ticket.created", { ticket: { id: "T-1" } });
     assert.equal(out.ok, true);
     const { body, headers } = sent[0];
@@ -92,7 +92,7 @@ test("webhook API: unsafe URLs refused, secret shown once, test delivery logged,
     assert.ok(!JSON.stringify(list).includes(ok.data.secret), "the secret is not listed again");
 
     const svc = createWebhookService({ repo: s.repo, vault: s.ctx.vault, send, retryDelaysMs: [1, 1, 1], schedule: (fn) => { timers.push(fn); return { unref() {} }; } });
-    const hook = s.repo.getWebhook(o.ws, ok.data.id);
+    const hook = (await s.repo.getWebhook(o.ws, ok.data.id));
     const first = await svc.deliver(o.ws, hook, "ticket.created", {});
     assert.equal(first.ok, false);
     while (timers.length) await timers.shift()();

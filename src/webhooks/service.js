@@ -13,19 +13,19 @@ const createWebhookService = ({ repo, vault, send = postJson, retryDelaysMs = [1
     try {
       const r = await send(hook.url, body, { "X-Helply-Timestamp": timestamp, "X-Helply-Signature": sign(secret, timestamp, body), "X-Helply-Event": hook.event }, sendOptions);
       const ok = r.status >= 200 && r.status < 300;
-      repo.updateDelivery(ws, deliveryId, { status: ok ? "delivered" : n > retryDelaysMs.length ? "failed" : "pending", attempts: n, responseStatus: r.status, error: ok ? null : `HTTP ${r.status}` });
+      (await repo.updateDelivery(ws, deliveryId, { status: ok ? "delivered" : n > retryDelaysMs.length ? "failed" : "pending", attempts: n, responseStatus: r.status, error: ok ? null : `HTTP ${r.status}` }));
       return { ok, status: r.status, error: ok ? null : `HTTP ${r.status}` };
     } catch (err) {
       const error = String(err.code || err.message || "error").slice(0, 120);
-      repo.updateDelivery(ws, deliveryId, { status: n > retryDelaysMs.length ? "failed" : "pending", attempts: n, error });
+      (await repo.updateDelivery(ws, deliveryId, { status: n > retryDelaysMs.length ? "failed" : "pending", attempts: n, error }));
       return { ok: false, status: null, error };
     }
   };
 
   /** Deliver one event to one hook. `retry:false` makes a single attempt and returns its outcome. */
   const deliver = async (ws, hook, event, data, { retry = true } = {}) => {
-    const secret = vault.decrypt(repo.getWebhookSecretEnc(ws, hook.id));
-    const deliveryId = repo.addDelivery(ws, { webhookId: hook.id, event });
+    const secret = vault.decrypt((await repo.getWebhookSecretEnc(ws, hook.id)));
+    const deliveryId = (await repo.addDelivery(ws, { webhookId: hook.id, event }));
     const body = JSON.stringify({ id: deliveryId, event, createdAt: new Date().toISOString(), data });
     const h = { ...hook, event };
     const first = await attempt(ws, h, secret, deliveryId, body, 1);
@@ -42,8 +42,8 @@ const createWebhookService = ({ repo, vault, send = postJson, retryDelaysMs = [1
     return { deliveryId, ...first };
   };
 
-  const emit = (ws, event, data) => {
-    for (const hook of repo.listWebhooksForEvent(ws, event)) deliver(ws, hook, event, data).catch(() => {});
+  const emit = async (ws, event, data) => {
+    for (const hook of (await repo.listWebhooksForEvent(ws, event))) deliver(ws, hook, event, data).catch(() => {});
   };
 
   return { deliver, emit, sign, EVENTS };

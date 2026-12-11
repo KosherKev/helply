@@ -38,11 +38,11 @@ test("tickets: pagination, filters, assignee, notes, GitHub export, audit trail"
     const o = await s.register();
     const agent = await s.addMember(o, "agent");
     for (let i = 1; i <= 7; i += 1) {
-      s.repo.createTicket(o.ws, {
+      (await s.repo.createTicket(o.ws, {
         title: `Ticket ${i}`, userId: i % 2 ? "usr_a" : "usr_b", language: i === 7 ? "tw" : "en", customerMessage: `message ${i} email ama@example.com`, status: i === 3 ? "needs_human" : "open",
         rootCause: i === 1 ? { summary: "Webhook failed", suggestedFix: "Fix the handler", citedLines: ["L1"], confidence: 0.8 } : null,
         evidence: i === 1 ? [{ id: "L1", time: "2026-10-28T10:00:00Z", level: "error", method: "POST", path: "/api/pay", status: 500, error: { message: "boom", code: "E1" } }] : [],
-      });
+      }));
     }
     const p1 = (await s.call("/v1/tickets?limit=3", { token: o.token })).data;
     assert.deepEqual(p1.data.map((t) => t.id), ["T-0007", "T-0006", "T-0005"]);
@@ -67,7 +67,7 @@ test("tickets: pagination, filters, assignee, notes, GitHub export, audit trail"
     assert.equal((await s.call("/v1/tickets/T-0001/notes", { method: "POST", token: agent.token, body: { text: " " } })).status, 400);
     const detail = (await s.call("/v1/tickets/T-0001", { token: o.token })).data;
     assert.equal(detail.notes[0].authorId, agent.user.id);
-    assert.ok(!JSON.stringify(s.repo.listTickets(o.ws, {}).data).includes("ama@example.com"), "customer text is scrubbed when stored");
+    assert.ok(!JSON.stringify((await s.repo.listTickets(o.ws, {})).data).includes("ama@example.com"), "customer text is scrubbed when stored");
 
     const ex = (await s.call("/v1/tickets/T-0001/export?format=github-markdown", { token: o.token })).data;
     assert.match(ex.title, /^\[T-0001\] Ticket 1$/);
@@ -99,14 +99,14 @@ test("knowledge: upload .txt/.md/.csv, reject other types and oversize, edit, re
     assert.equal(big.status, 413);
     assert.equal((await s.call("/v1/knowledge/upload", { method: "POST", token: o.token, body: { filename: "bin.txt", contentBase64: Buffer.from("abc\u0000def ghi jkl mno pqr stu vwx").toString("base64") } })).status, 400);
 
-    assert.equal(s.repo.retrieve(o.ws, "return item seven", 1)[0].title, "returns");
+    assert.equal((await s.repo.retrieve(o.ws, "return item seven", 1))[0].title, "returns");
     const edited = await s.call(`/v1/knowledge/${md.data.id}`, { method: "PUT", token: o.token, body: { title: "Refund policy", text: "Refunds are issued to the original payment method within five days." } });
     assert.equal(edited.data.title, "Refund policy");
-    assert.equal(s.repo.retrieve(o.ws, "return item seven", 1).length, 0, "old text no longer indexed after an edit");
-    assert.equal(s.repo.retrieve(o.ws, "refunds original payment", 1)[0].title, "Refund policy");
+    assert.equal((await s.repo.retrieve(o.ws, "return item seven", 1)).length, 0, "old text no longer indexed after an edit");
+    assert.equal((await s.repo.retrieve(o.ws, "refunds original payment", 1))[0].title, "Refund policy");
     assert.equal((await s.call(`/v1/knowledge/${md.data.id}/reindex`, { method: "POST", token: o.token })).status, 200);
     assert.equal((await s.call(`/v1/knowledge/${md.data.id}`, { method: "DELETE", token: o.token })).status, 204);
-    assert.equal(s.repo.retrieve(o.ws, "refunds original payment", 1).length, 0);
+    assert.equal((await s.repo.retrieve(o.ws, "refunds original payment", 1)).length, 0);
   } finally { await s.close(); }
 });
 
@@ -150,12 +150,12 @@ test("workspace settings are validated and audited; retention sweep removes old 
     assert.deepEqual(ok.data.settings.languages, ["en", "tw"]);
     assert.equal((await s.call("/v1/audit?action=settings_changed", { token: o.token })).data.data.length, 1);
 
-    const old = s.repo.createConversation(o.ws, { customerId: "u" });
-    s.repo.addMessage(o.ws, old.id, { role: "customer", text: "old" });
-    s.repo.db.prepare("UPDATE messages SET created_at = ?").run(new Date(Date.now() - 30 * 86_400_000).toISOString());
-    s.repo.db.prepare("UPDATE conversations SET created_at = ?").run(new Date(Date.now() - 30 * 86_400_000).toISOString());
-    const fresh = s.repo.createConversation(o.ws, { customerId: "u2" });
-    s.repo.addMessage(o.ws, fresh.id, { role: "customer", text: "new" });
+    const old = (await s.repo.createConversation(o.ws, { customerId: "u" }));
+    (await s.repo.addMessage(o.ws, old.id, { role: "customer", text: "old" }));
+    await s.repo.driver.run("UPDATE messages SET created_at = ?", [new Date(Date.now() - 30 * 86_400_000).toISOString()]);
+    await s.repo.driver.run("UPDATE conversations SET created_at = ?", [new Date(Date.now() - 30 * 86_400_000).toISOString()]);
+    const fresh = (await s.repo.createConversation(o.ws, { customerId: "u2" }));
+    (await s.repo.addMessage(o.ws, fresh.id, { role: "customer", text: "new" }));
     s.app.locals.sweepRetention();
     const left = (await s.call("/v1/conversations", { token: o.token })).data.data;
     assert.deepEqual(left.map((c) => c.id), [fresh.id]);

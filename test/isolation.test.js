@@ -115,7 +115,7 @@ test("customers: a token cannot cross tenants, and conversations cannot be conti
   const { s, A, B } = await twoWorkspaces();
   try {
     // A token claiming tenant B but signed with A's secret does not verify: the caller is anonymous.
-    const secretA = s.ctx.identitySecret(s.repo.getWorkspace(A.ws));
+    const secretA = s.ctx.identitySecret((await s.repo.getWorkspace(A.ws)));
     const forged = sign({ sub: "usr_ama", name: "Ama", tenant: B.ws }, secretA, { ttlSeconds: 600 });
     const r = await s.call("/v1/support/message", { method: "POST", body: { message: "My MoMo payment failed", token: forged, publicKey: B.workspace.publicKey } });
     assert.equal(r.data.verified, false);
@@ -127,7 +127,7 @@ test("customers: a token cannot cross tenants, and conversations cannot be conti
     // Knowledge retrieval is per workspace
     const kbA = await s.call("/v1/support/message", { method: "POST", body: { message: "How are refunds processed?", publicKey: A.workspace.publicKey } });
     assert.equal(kbA.data.trace.find((t) => t.step === "knowledge").answered, true);
-    const hits = s.repo.retrieve(A.ws, "Beta refunds processed", 5);
+    const hits = (await s.repo.retrieve(A.ws, "Beta refunds processed", 5));
     assert.ok(hits.every((h) => h.title === "Alpha policy"), "retrieval must not return Beta's documents");
   } finally { await s.close(); }
 });
@@ -136,8 +136,8 @@ test("repository methods refuse to run without a workspace id", async () => {
   const s = await boot();
   try {
     for (const fn of ["listTickets", "listConversations", "listKnowledge", "listAudit", "listWebhooks", "listApiKeys", "listMembers", "analyticsSummary", "retrieve", "getTicket", "getConversation"]) {
-      assert.throws(() => s.repo[fn](undefined, "x"), /workspace id is required/, fn);
-      assert.throws(() => s.repo[fn](null, "x"), /workspace id is required/, fn);
+      await assert.rejects(async () => s.repo[fn](undefined, "x"), /workspace id is required/, fn);
+      await assert.rejects(async () => s.repo[fn](null, "x"), /workspace id is required/, fn);
     }
   } finally { await s.close(); }
 });
