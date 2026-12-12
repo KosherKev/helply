@@ -35,6 +35,9 @@ This file said "not a git repository" and "28/28", but `git log` showed 9 commit
 - Found while reviewing ChatFlow's branch `feat/helply-events-visitor-id`: ChatFlow sends `agent_left` when a chat is assigned back to its AI, but Helply ignored it, so the chat stayed `human`, Helply's AI stayed silent (`suppressed: human_taken_over`) and ChatFlow put the chat back to pending.
 - `POST /v1/relay/events` `agent_left` now moves a `human` conversation to `ai`; any other state is unchanged. `handedOff` is kept as history. Docs: `docs/CHATFLOW_INTEGRATION.md`, `docs/API_V1_2_PLAN.md`. Test: `test/relay.test.js`.
 
+### 2026-12-12 Knowledge spec for the planner
+- `docs/KNOWLEDGE_SPEC.md` records what Helply knows today (saved knowledge, customer records, which source answers which question), what live tests showed, and 10 ideas to fill the gaps. Findings worth acting on: an account issue never falls back to FAQs and documents when logs find nothing, and retrieval is keyword-only.
+
 ### 2026-12-12 ChatFlow channel card in the dashboard
 - Connections had no UI for `POST /v1/channels`, so a workspace could not get a relay key without calling the API. Added a "Connect ChatFlow" card (`web/src/app/Connections.tsx`): create (name + widget id), relay key shown once with Copy, list, Check connection, Rotate key, Disconnect; admins only. No API change, so no contract change.
 
@@ -286,6 +289,10 @@ This file said "not a git repository" and "28/28", but `git log` showed 9 commit
 ### 2026-12-12 (agent_left)
 - **Built:** `agent_left` returns a `human` chat to `ai` in `src/routes/channels.js`, with docs and a relay test. 158 tests: 155 pass, 3 skipped on SQLite; 158/158 on Postgres.
 - **Not done:** not pushed; the ChatFlow branch (now with a null guard, `c9a5317`) is not merged or pushed. Once Helply is deployed, the ChatFlow branch's hand-back works end to end.
+
+### 2026-12-12 (knowledge spec, reply path)
+- **Verified (live DB, read-only):** with identity verified, FYP chats reached the logs step, found no lines (FYP logs carry no `metadata.userId` yet), and Helply returned the honest handoff reply plus tickets T-0001 and T-0002.
+- **Open:** the visitor did not see that reply in the widget. ChatFlow discards a Helply reply if any agent is online when it arrives (`aiReply.orchestrator.js:153`), and the logs path takes about 12 s. Not yet confirmed or fixed.
 
 ### 2026-12-12 (channel card base URL)
 - **Fixed:** the card's Base URL was empty on the live site because `VITE_API_URL` is deliberately unset there. Added optional `VITE_PUBLIC_API_URL` (falls back to the API address, then the site's own origin); set it to `https://api.helplygh.online` on Vercel. Documented in `docs/DEPLOY.md` and `web/.env.example`.
