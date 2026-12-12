@@ -3,7 +3,7 @@
 Status: **the Helply side is built and tested** (`/v1/channels`, `/v1/relay/*`; see `docs/openapi.yaml`). Nothing in the ChatFlow repo has been changed yet. This guide says exactly what ChatFlow must do. Design rule: ChatFlow stays the chat channel and the human inbox; Helply is the AI behind it. Helply never calls ChatFlow.
 
 ## 1. Linking one ChatFlow property to one Helply workspace
-1. A company admin opens Helply > Connections > Chat channel (or calls `POST /v1/channels` with `{ "kind": "chatflow", "label": "Website", "externalId": "<the property's widgetId>" }`).
+1. A company admin opens Helply > Connections > Channels > Connect ChatFlow (name and widget id; the relay key is shown once, with a Copy button; the same card lists channels and has Check connection, Rotate key and Disconnect), or calls `POST /v1/channels` with `{ "kind": "chatflow", "label": "Website", "externalId": "<the property's widgetId>" }`).
 2. Helply returns a **relay key** (`hr_live_...`) **once**. A ChatFlow property can be linked to only one workspace.
 3. The admin pastes the key and the Helply base URL into the ChatFlow property's AI settings. Add two fields to `Property.settings.aiAutoReply` (or a new `settings.helply`): `baseUrl`, `relayKey` (encrypt the key at rest like other secrets; never return it to the mobile app after saving, show only a prefix) and a switch "Use Helply for AI replies".
 4. ChatFlow calls `GET {baseUrl}/v1/relay/config` once on save to validate the key. `401 invalid_relay_key` means wrong or rotated key.

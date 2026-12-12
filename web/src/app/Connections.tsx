@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { API_URL, explain } from '../api'
 import { useAsync } from '../hooks/useAsync'
 import { Button, Card, Chip, CodeBlock, CopyButton, ErrorBanner, PageTitle, Spinner } from '../components/ui'
-import type { LogSource, LogSourceTest } from '../types'
+import type { Channel, ChannelCreated, ChannelTest, LogSource, LogSourceTest } from '../types'
 import { useAuth } from './auth'
 
 const field = 'mt-1 w-full rounded-xl border border-line bg-white px-3 py-2'
@@ -98,6 +98,76 @@ const token = head + "." + body + "." + sig; // send this to the chat widget
   )
 }
 
+function ChatFlowChannels() {
+  const { call, can } = useAuth()
+  const list = useAsync(() => call<{ data: Channel[] }>('/v1/channels'), [])
+  const [f, setF] = useState({ label: '', externalId: '' })
+  const [busy, setBusy] = useState<string | null>(null)
+  const [err, setErr] = useState<string | null>(null)
+  const [shown, setShown] = useState<{ channelId: string; relayKey: string } | null>(null)
+  const [tests, setTests] = useState<Record<string, ChannelTest>>({})
+  const reload = async () => { list.setData(await call<{ data: Channel[] }>('/v1/channels')) }
+  const run = async (name: string, fn: () => Promise<void>) => {
+    setBusy(name); setErr(null)
+    try { await fn() } catch (e) { setErr(explain(e)) } finally { setBusy(null) }
+  }
+  const create = () => run('create', async () => {
+    const c = await call<ChannelCreated>('/v1/channels', { method: 'POST', body: { kind: 'chatflow', label: f.label.trim(), externalId: f.externalId.trim() } })
+    setShown({ channelId: c.id, relayKey: c.relayKey }); setF({ label: '', externalId: '' }); await reload()
+  })
+  const rotate = (c: Channel) => {
+    if (!window.confirm('Rotate the relay key? The old key stops working immediately, so ChatFlow must be given the new one.')) return
+    void run(`rotate-${c.id}`, async () => { const r = await call<{ relayKey: string }>(`/v1/channels/${c.id}/rotate-key`, { method: 'POST' }); setShown({ channelId: c.id, relayKey: r.relayKey }); await reload() })
+  }
+  const remove = (c: Channel) => {
+    if (!window.confirm(`Disconnect "${c.label}"? ChatFlow will stop reaching Helply until you connect it again.`)) return
+    void run(`del-${c.id}`, async () => { await call(`/v1/channels/${c.id}`, { method: 'DELETE' }); setShown((p) => (p?.channelId === c.id ? null : p)); await reload() })
+  }
+  const test = (c: Channel) => run(`test-${c.id}`, async () => { const t = await call<ChannelTest>(`/v1/channels/${c.id}/test`, { method: 'POST' }); setTests((p) => ({ ...p, [c.id]: t })); await reload() })
+  const channels = list.data?.data ?? []
+  if (!can('admin')) return <p className="mt-3 text-sm text-muted">Only admins can connect ChatFlow.</p>
+  return (
+    <div className="mt-4 rounded-xl bg-ice p-4">
+      <h3 className="text-lg">Connect ChatFlow</h3>
+      <p className="mt-1 text-sm text-muted">In ChatFlow, open the property's AI settings and enter the base URL below and the relay key. Helply then answers that property's chats and ChatFlow tells it when a person takes over.</p>
+      <p className="mt-2 text-sm">Base URL <code className="log-mono">{API_URL}</code> <CopyButton text={API_URL} /></p>
+      {list.loading && !list.data ? <div className="mt-3"><Spinner /></div> : channels.length > 0 && (
+        <ul className="mt-3 space-y-2">
+          {channels.map((c) => (
+            <li key={c.id} className="rounded-xl bg-white p-3">
+              <div className="flex flex-wrap items-center gap-2">
+                <strong>{c.label}</strong>
+                <Chip tone={c.status === 'connected' ? 'ok' : c.status === 'error' ? 'danger' : 'neutral'}>{c.status === 'pending' ? 'waiting for ChatFlow' : c.status}</Chip>
+                <span className="text-sm text-muted">widget <code className="log-mono">{c.externalId}</code> · key <code className="log-mono">{c.keyPrefix}…</code>{c.lastSeenAt ? ` · last call ${new Date(c.lastSeenAt).toLocaleString()}` : ''}</span>
+              </div>
+              <div className="mt-2 flex flex-wrap gap-2">
+                <Button variant="secondary" size="sm" disabled={busy !== null} onClick={() => void test(c)}>{busy === `test-${c.id}` ? 'Checking…' : 'Check connection'}</Button>
+                <Button variant="secondary" size="sm" disabled={busy !== null} onClick={() => rotate(c)}>Rotate key</Button>
+                <Button variant="secondary" size="sm" disabled={busy !== null} onClick={() => remove(c)}>Disconnect</Button>
+              </div>
+              {tests[c.id] && (tests[c.id].ok
+                ? <p className="mt-2 rounded-xl bg-ok-50 px-3 py-2 text-ok" role="status">✓ ChatFlow is calling Helply.</p>
+                : <ul className="mt-2 space-y-2">{tests[c.id].issues.map((i) => <li key={i.code} role="alert" className="rounded-xl bg-danger-50 px-3 py-2 text-danger"><span aria-hidden="true">⚠ </span>{i.message}</li>)}</ul>)}
+              {shown?.channelId === c.id && (
+                <div className="mt-2 rounded-xl border border-warn bg-warn-50 p-3 text-sm">
+                  <p className="font-medium">Relay key (shown once, copy it now)</p>
+                  <div className="mt-1 flex items-start gap-2"><code className="log-mono min-w-0 flex-1 break-all text-xs">{shown.relayKey}</code><CopyButton text={shown.relayKey} /></div>
+                </div>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+      <div className="mt-3 grid gap-3 sm:grid-cols-2">
+        <div><label htmlFor="cf-label" className="text-sm font-medium">Name</label><input id="cf-label" maxLength={60} value={f.label} onChange={(e) => setF({ ...f, label: e.target.value })} placeholder="Main website" className={field} /></div>
+        <div><label htmlFor="cf-wid" className="text-sm font-medium">ChatFlow widget id</label><input id="cf-wid" value={f.externalId} onChange={(e) => setF({ ...f, externalId: e.target.value })} placeholder="cf_xxxxxxxxxxxx" className={field} /></div>
+      </div>
+      {err && <div className="mt-3"><ErrorBanner message={err} /></div>}
+      <div className="mt-3"><Button disabled={busy !== null || !f.label.trim() || !f.externalId.trim()} onClick={() => void create()}>{busy === 'create' ? 'Connecting…' : 'Connect ChatFlow'}</Button></div>
+    </div>
+  )
+}
+
 function ChannelsCard() {
   const { workspace } = useAuth()
   const curl = `curl -X POST ${API_URL}/v1/support/message \\
@@ -110,7 +180,8 @@ function ChannelsCard() {
   return (
     <Card className="p-5">
       <h2 className="text-xl">Channels</h2>
-      <p className="mt-1 text-sm text-muted">Any chat front end can call the API. For ChatFlow, point its webhook adapter at <code className="log-mono">/v1/support/message</code> and pass the customer token and <code className="log-mono">conversationId</code> on every turn. An embeddable widget script is planned.</p>
+      <p className="mt-1 text-sm text-muted">Connect ChatFlow below, or call the API from any chat front end: pass the customer token and <code className="log-mono">conversationId</code> on every turn of <code className="log-mono">/v1/support/message</code>.</p>
+      <ChatFlowChannels />
       <div className="mt-3 space-y-3"><CodeBlock label="curl" code={curl} /><CodeBlock label="anonymous" code={anon} /></div>
     </Card>
   )

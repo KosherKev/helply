@@ -35,6 +35,9 @@ This file said "not a git repository" and "28/28", but `git log` showed 9 commit
 - Found while reviewing ChatFlow's branch `feat/helply-events-visitor-id`: ChatFlow sends `agent_left` when a chat is assigned back to its AI, but Helply ignored it, so the chat stayed `human`, Helply's AI stayed silent (`suppressed: human_taken_over`) and ChatFlow put the chat back to pending.
 - `POST /v1/relay/events` `agent_left` now moves a `human` conversation to `ai`; any other state is unchanged. `handedOff` is kept as history. Docs: `docs/CHATFLOW_INTEGRATION.md`, `docs/API_V1_2_PLAN.md`. Test: `test/relay.test.js`.
 
+### 2026-12-12 ChatFlow channel card in the dashboard
+- Connections had no UI for `POST /v1/channels`, so a workspace could not get a relay key without calling the API. Added a "Connect ChatFlow" card (`web/src/app/Connections.tsx`): create (name + widget id), relay key shown once with Copy, list, Check connection, Rotate key, Disconnect; admins only. No API change, so no contract change.
+
 ### 2026-12-11 Public demo lockdown and daily AI limit (F-15, F-16)
 - The demo workspace is read-only by default in demo mode (secure without any Render change); `DEMO_READ_ONLY=false` for local work.
 - Inbox actions and "Test as a customer" stay open, so the takeover story can still be shown. Trade-off: a visitor can reply into another visitor's demo chat.
@@ -283,6 +286,10 @@ This file said "not a git repository" and "28/28", but `git log` showed 9 commit
 ### 2026-12-12 (agent_left)
 - **Built:** `agent_left` returns a `human` chat to `ai` in `src/routes/channels.js`, with docs and a relay test. 158 tests: 155 pass, 3 skipped on SQLite; 158/158 on Postgres.
 - **Not done:** not pushed; the ChatFlow branch (now with a null guard, `c9a5317`) is not merged or pushed. Once Helply is deployed, the ChatFlow branch's hand-back works end to end.
+
+### 2026-12-12 (channel card)
+- **Built:** the Connect ChatFlow card. Checked on the local mock: create, key shown once, Check connection ("ChatFlow has not called Helply yet"), no console errors; `tsc` and `npm run build` pass. No web unit tests exist, so none added; the channels API stays covered by `test/relay.test.js`.
+- **Not done:** not pushed (Vercel deploys on push to main). Live create-and-link not yet done.
 
 ### 2026-12-11 (push of the lockdown)
 - **Done:** pushed `3e5e33c..c1fc99f` after checking the outgoing commits for secrets.
