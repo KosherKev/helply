@@ -287,6 +287,9 @@ This file said "not a git repository" and "28/28", but `git log` showed 9 commit
 - **Built:** `agent_left` returns a `human` chat to `ai` in `src/routes/channels.js`, with docs and a relay test. 158 tests: 155 pass, 3 skipped on SQLite; 158/158 on Postgres.
 - **Not done:** not pushed; the ChatFlow branch (now with a null guard, `c9a5317`) is not merged or pushed. Once Helply is deployed, the ChatFlow branch's hand-back works end to end.
 
+### 2026-12-12 (channel card base URL)
+- **Fixed:** the card's Base URL was empty on the live site because `VITE_API_URL` is deliberately unset there. Added optional `VITE_PUBLIC_API_URL` (falls back to the API address, then the site's own origin); set it to `https://api.helplygh.online` on Vercel. Documented in `docs/DEPLOY.md` and `web/.env.example`.
+
 ### 2026-12-12 (channel card)
 - **Built:** the Connect ChatFlow card. Checked on the local mock: create, key shown once, Check connection ("ChatFlow has not called Helply yet"), no console errors; `tsc` and `npm run build` pass. No web unit tests exist, so none added; the channels API stays covered by `test/relay.test.js`.
 - **Not done:** not pushed (Vercel deploys on push to main). Live create-and-link not yet done.

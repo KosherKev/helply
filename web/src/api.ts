@@ -3,6 +3,9 @@
 const devDefault = typeof location !== 'undefined' && location.hostname !== 'localhost' && location.hostname !== '127.0.0.1' ? '' : 'http://localhost:8787'
 export const API_URL: string = (import.meta.env.VITE_API_URL ?? devDefault).replace(/\/+$/, '')
 
+/** The address to give other systems (ChatFlow): VITE_PUBLIC_API_URL if set, else the API address, else this site's own origin. */
+export const PUBLIC_API_URL: string = ((import.meta.env.VITE_PUBLIC_API_URL as string | undefined) || API_URL || (typeof location !== 'undefined' ? location.origin : '')).replace(/\/+$/, '')
+
 export class ApiError extends Error {
   status: number
   code: string

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { API_URL, explain } from '../api'
+import { API_URL, PUBLIC_API_URL, explain } from '../api'
 import { useAsync } from '../hooks/useAsync'
 import { Button, Card, Chip, CodeBlock, CopyButton, ErrorBanner, PageTitle, Spinner } from '../components/ui'
 import type { Channel, ChannelCreated, ChannelTest, LogSource, LogSourceTest } from '../types'
@@ -130,7 +130,7 @@ function ChatFlowChannels() {
     <div className="mt-4 rounded-xl bg-ice p-4">
       <h3 className="text-lg">Connect ChatFlow</h3>
       <p className="mt-1 text-sm text-muted">In ChatFlow, open the property's AI settings and enter the base URL below and the relay key. Helply then answers that property's chats and ChatFlow tells it when a person takes over.</p>
-      <p className="mt-2 text-sm">Base URL <code className="log-mono">{API_URL}</code> <CopyButton text={API_URL} /></p>
+      <p className="mt-2 text-sm">Base URL <code className="log-mono">{PUBLIC_API_URL}</code> <CopyButton text={PUBLIC_API_URL} /></p>
       {list.loading && !list.data ? <div className="mt-3"><Spinner /></div> : channels.length > 0 && (
         <ul className="mt-3 space-y-2">
           {channels.map((c) => (

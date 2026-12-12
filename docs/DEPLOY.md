@@ -118,6 +118,7 @@ One Render **Web Service** can serve both the API and the website: the API serve
 **Vercel project `helply-web`** (one project serves BOTH the landing page and the dashboard: they are the same Vite app, `/` and `/app`). `web/vercel.json` proxies `/v1/*` and `/health` to the Render API, so the browser is same-origin. Build-time variables (all optional):
 | Variable | Value | Notes |
 |---|---|---|
+| `VITE_PUBLIC_API_URL` | `https://api.helplygh.online` (your API's public address) | Only shown in the dashboard's Connect ChatFlow card as the base URL to give ChatFlow. Not used for calls. If unset, the card shows this site's own address |
 | `VITE_API_URL` | **leave unset** | Unset means "same origin", which is what the proxy needs. Set it only to call an API directly, and then add that origin to the API's `CORS_ORIGIN` |
 | `VITE_GITHUB_URL` | `https://github.com/KosherKev/helply` | Set on Vercel production. Landing nav and footer link |
 | `VITE_BRAND` | leave unset (`Helply`) | Product name constant |
