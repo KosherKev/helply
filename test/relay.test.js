@@ -214,7 +214,16 @@ test("events keep the transcript in step with ChatFlow's inbox", async () => {
     assert.equal((await s.call(`/v1/conversations/${convId}`, { token: owner.token })).data.status, "resolved");
     await ev("conversation_reopened");
     assert.equal((await s.call(`/v1/conversations/${convId}`, { token: owner.token })).data.status, "ai");
+    // a person takes the chat, then it is handed back to the AI: the AI answers again
+    await ev("agent_joined");
+    assert.equal((await msg({ message: "still there?" })).data.suppressed, "human_taken_over");
     assert.equal((await ev("agent_left")).status, 200);
+    assert.equal((await s.call(`/v1/conversations/${convId}`, { token: owner.token })).data.status, "ai");
+    assert.notEqual((await msg({ message: "can you help now?" })).data.suppressed, "human_taken_over");
+    // agent_left on a chat that is not with a person changes nothing
+    await ev("conversation_closed");
+    await ev("agent_left");
+    assert.equal((await s.call(`/v1/conversations/${convId}`, { token: owner.token })).data.status, "resolved");
     assert.equal((await ev("explode")).status, 400);
     assert.equal((await relay("/v1/relay/events", { externalConversationId: "nope", type: "agent_joined" })).status, 404);
   } finally { await s.close(); }

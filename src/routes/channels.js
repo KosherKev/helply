@@ -181,7 +181,8 @@ module.exports = (ctx) => {
       case "conversation_reopened":
         if (conv.status === "resolved") (await repo.updateConversation(ws, conv.id, { status: "ai" }));
         break;
-      default: // agent_left: the conversation stays with a person until it is closed or reopened
+      case "agent_left": // nobody holds the chat any more (ChatFlow hands it back to the AI): the AI may answer again
+        if (conv.status === "human") (await repo.updateConversation(ws, conv.id, { status: "ai" }));
         break;
     }
     res.json({ ok: true });

@@ -55,7 +55,7 @@ Send `POST /v1/relay/events` (same key) with `{ externalConversationId, type }`:
 |---|---|---|
 | `agent_joined` | An agent is assigned or sends their first message | Conversation becomes `human`; the AI stays silent |
 | `agent_message` (+ `text`) | Each agent reply | Mirrored into the transcript (personal data scrubbed) |
-| `agent_left` | Agent unassigns | No change (a person still owns it until it is closed) |
+| `agent_left` | The chat is handed back to the AI (no person holds it any more) | A `human` conversation becomes `ai` again, so the AI answers the next message. Other states are unchanged. |
 | `conversation_closed` | Conversation resolved | Helply marks it resolved |
 | `conversation_reopened` | Visitor writes again after close | Back to AI-eligible |
 Unknown `externalConversationId` returns `404`: the visitor has not sent a message through the relay yet.
