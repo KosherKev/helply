@@ -8,8 +8,9 @@ const ORDER = [
   "workspaces", "users", "memberships", "invitations", "sessions", "api_keys", "log_sources", "conversations", "messages", "tickets", "ticket_notes",
   "knowledge_docs", "knowledge_chunks", "audit_events", "webhooks", "webhook_deliveries", "channels", "channel_conversations", "business_profiles", "faqs",
   "onboarding_state", "issue_state", "playbooks", "handoff_rules", "knowledge_gaps", "message_feedback", "password_resets", "knowledge_sites", "ai_usage",
+  "tool_products", "tool_registry", "tool_keys", "tool_audit",
 ];
-const SERIAL = { conversations: "seq", messages: "seq", tickets: "seq", audit_events: "seq", webhook_deliveries: "seq", faqs: "seq", knowledge_chunks: "id" };
+const SERIAL = { conversations: "seq", messages: "seq", tickets: "seq", audit_events: "seq", webhook_deliveries: "seq", faqs: "seq", knowledge_chunks: "id", tool_audit: "seq" };
 const CHUNK = 200;
 
 /** @returns {Promise<Array<{table:string, source:number, copied:number}>>} */
