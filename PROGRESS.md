@@ -321,7 +321,7 @@ This file said "not a git repository" and "28/28", but `git log` showed 9 commit
 ## Changelog
 
 ### 2026-12-13 (tools contract v1.0.1, docs only)
-- **Built:** contract v1.0.1 (`4a2b563`) and schema updates (`f958816`) on branch `docs/tools-contract-v1-1`, from `main` at `440cb1d`. Not pushed or merged. No `src/` or `test/` changes.
+- **Built:** contract v1.0.1 (`2942391`) and schema updates (`65aff21`) on branch `docs/tools-contract-v1-1`, rebased onto `main` at `672f7f4`. Not pushed or merged. No `src/` or `test/` changes.
 - **Verified:** schemas pass the Draft 2020-12 meta-schema check; an anonymous S0 assertion validates and an anonymous S1 or anonymous-with-real-`sub` one is rejected; `unknown` enum members, count facts and `resolution_status` validate and bad values are rejected. The package's `computeOwnerRef` and the executor's `ownerRef` were run on the worked vectors and give identical values.
 - **Found:** package and executor agree on the formula, differ on S0 and on input validation (see KL-64).
 
