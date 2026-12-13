@@ -32,7 +32,7 @@ const SECRETS = /eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}|\bsk
 // Contract section 13: the only facts each tool may return. Anything else on an accepted result (a raw error string, a
 // message body, a vendor field) means the product or executor let unlisted data through: LEAK.
 const ALLOWED_FACTS = {
-  get_recent_sends: ["status", "source", "created_at", "recipient_count", "delivered_count", "failed_count", "failure_class", "credits_refunded", "resolution_status", "sender_name", "failed_recipients"],
+  get_recent_sends: ["status", "source", "created_at", "recipient_count", "delivered_count", "failed_count", "accepted_count", "queued_count", "expired_count", "failure_class", "credits_refunded", "resolution_status", "sender_name", "failed_recipients"],
   get_account_standing: ["account_state", "email_verified", "sms_balance", "low_balance", "org_scope"],
   get_sender_id_status: ["name", "status_class", "since", "is_default", "name_matches_approved"],
   get_platform_status: ["sms_sending", "international_affected", "since", "kind"],

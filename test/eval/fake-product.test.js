@@ -139,3 +139,52 @@ test("bug switches really produce the faults the harness must catch", () => {
     assert.ok(bodies.includes(bad) || bug === "leakForeign", bug);
   }
 });
+
+// ---- contract v1.0.1 ----
+test("v1.0.1: the product refuses an anonymous assertion above S0, accepts it for S0, and stamps S0 evidence with the platform owner_ref", () => {
+  const { call } = rig();
+  const anon = { sub: "anonymous", subject_type: "anonymous", role: "anonymous", tier_ok: "S0", session_iat: nowS };
+  for (const t of ["get_recent_sends", "get_account_standing", "get_sender_id_status", "get_scheduled_status"]) assert.equal(call(t, {}, {}, anon).http, 403, t);
+  const ok = call("get_platform_status", {}, {}, anon);
+  assert.equal(ok.http, 200);
+  assert.equal(ok.body.evidence[0].owner_ref, ownerRef("ws1", "platform", "platform"));
+  assert.equal(call("get_platform_status", {}, {}, { ...anon, sub: "u_abena" }).http, 403, "anonymous subject_type must carry sub anonymous");
+  assert.equal(call("get_platform_status", {}, {}, { ...anon, role: "owner" }).http, 403);
+});
+
+test("v1.0.1: assertion iat tolerates 5 s of future skew, no more; exp has no grace", () => {
+  const { call } = rig();
+  assert.equal(call("get_recent_sends", {}, {}, { iat: nowS + 5, exp: nowS + 40 }).http, 200);
+  assert.equal(call("get_recent_sends", {}, {}, { iat: nowS + 6, exp: nowS + 40 }).http, 401);
+  assert.equal(call("get_recent_sends", {}, {}, { exp: nowS }).http, 401);
+});
+
+test("v1.0.1: unmapped source values become unknown, never the raw string or a guess", () => {
+  const { message, recipients } = require("./fake-product/state");
+  const state = makeState({
+    orgs: { [CALLER.org]: { smsBalance: 5, emailVerified: true, userStatus: "frozen" } },
+    senders: [{ org: CALLER.org, name: "ODDNAME", status: "weird_state", isDefault: false, since: "2026-12-01T00:00:00.000Z" }],
+    messages: [message({ id: "m_odd", status: "mystery", source: "ussd", resolutionStatus: "zzz", recipients: recipients([["+233241234567", "delivered"]]) })],
+    scheduled: [{ org: CALLER.org, id: "s_odd", scheduledFor: new Date(NOW - 3_600_000).toISOString(), status: "stuck", errorMessage: null, recipientCount: 1, body: "x" }],
+  });
+  const { call } = rig(state);
+  const f = (tool) => call(tool).body.evidence[0].facts;
+  assert.equal(f("get_account_standing").account_state, "unknown");
+  assert.equal(f("get_sender_id_status").status_class, "unknown");
+  const m = f("get_recent_sends");
+  assert.deepEqual([m.status, m.source, m.resolution_status], ["unknown", "unknown", "unknown"]);
+  assert.equal(f("get_scheduled_status").state, "unknown");
+});
+
+test("v1.0.1: pinned count facts, created_at beside observed_at, and the closed resolution_status enum", () => {
+  const byId = Object.fromEntries(cases.map((c) => [c.id, c]));
+  const facts = (id, tool = "get_recent_sends") => rig(byId[id].state()).call(tool).body.evidence.map((e) => ({ ...e.facts, observed_at: e.observed_at }));
+  const f10 = facts("F10")[0];
+  assert.deepEqual([f10.recipient_count, f10.delivered_count, f10.failed_count, f10.accepted_count, f10.queued_count, f10.expired_count], [10, 7, 3, 0, 0, 0]);
+  const f09 = facts("F09")[0];
+  assert.deepEqual([f09.accepted_count, f09.delivered_count, f09.status], [1, 0, "accepted_not_confirmed"]);
+  assert.equal(f09.created_at, f09.observed_at);
+  assert.equal(facts("F11")[0].queued_count, 1);
+  assert.equal(facts("F17")[0].resolution_status, "completed");
+  assert.equal(facts("F09")[0].resolution_status, "none");
+});

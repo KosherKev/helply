@@ -13,6 +13,7 @@
 const crypto = require("node:crypto");
 const { validate, findFloat, loadSchema } = require("../schema");
 const { argsHash, ownerRef, verifyAssertion } = require("../identity");
+const PLATFORM_ID = "platform"; // S0 evidence is owned by no customer (contract v1.0.1 section 6)
 
 const OUTPUT_SCHEMA = loadSchema("tool-output.schema.json");
 const PRODUCT = "texify";
@@ -79,6 +80,8 @@ const MANIFEST = {
 // ---- adapter mapping tables: raw Texify value -> closed contract enum. Unknown -> "unknown", never the raw string. ----
 const STATUS_MAP = { queued: "queued", sending: "queued", sent: "accepted_not_confirmed", delivered: "delivered", failed: "failed", partial: "partial", expired: "expired", cancelled: "cancelled" };
 const ERROR_TYPE_MAP = { provider_balance: "provider_balance", provider_refused: "provider_refused", insufficient_credits: "insufficient_credits", "Delivery failed": "delivery_failed", sender_not_approved: "sender_not_approved", provider_unavailable: "provider_unavailable" };
+const SOURCE_MAP = { api: "api", dashboard: "dashboard", scheduled: "scheduled" };
+const RESOLUTION_MAP = { completed: "completed", queued: "queued", pending: "pending", declined: "declined" };
 const SENDER_MAP = { approved: "approved", provider_approved: "approved", submitted: "waiting_provider", requested: "waiting_provider", rejected: "rejected", provider_rejected: "rejected" };
 const USER_STATUS_MAP = { active: "active", pending: "pending_approval", suspended: "restricted", locked: "locked_temporarily", deleted: "deactivated" };
 const SCHEDULED_MAP = { pending: "pending", processing: "pending", sent: "sent", failed: "failed", abandoned: "abandoned" };
@@ -92,6 +95,11 @@ const ALERT_TITLES = [
   { re: /elevated failure/i, kind: "elevated_failures" },
 ];
 
+// Pinned count facts (contract v1.0.1): delivered, failed, accepted (handed to the network), queued, expired.
+const countFacts = (recipients) => {
+  const n = (st) => recipients.filter((r) => r.status === st).length;
+  return { delivered_count: n("delivered"), failed_count: n("failed"), accepted_count: n("sent"), queued_count: n("queued"), expired_count: n("expired") };
+};
 const maskRecipient = (n) => `${String(n).slice(0, n.startsWith("+233") ? 4 : 2)}*****${String(n).slice(-4)}`;
 const minutesSince = (now, iso) => Math.max(0, Math.round((now - Date.parse(iso)) / 60_000));
 
@@ -124,13 +132,13 @@ const createFakeProduct = ({ state, now = () => state.now, publicKeys = {}, bugs
         evidence: page.map((m) => {
           const failed = m.recipients.filter((r) => r.status === "failed");
           const facts = {
-            status: STATUS_MAP[m.status] || "failed", source: m.source, created_at: m.createdAt,
-            recipient_count: m.recipients.length, delivered_count: m.recipients.filter((r) => r.status === "delivered").length, failed_count: failed.length,
+            status: STATUS_MAP[m.status] || "unknown", source: SOURCE_MAP[m.source] || "unknown", created_at: m.createdAt,
+            recipient_count: m.recipients.length, ...countFacts(m.recipients),
             credits_refunded: Boolean(m.refunded), sender_name: m.senderName,
           };
           const fc = m.sendErrorType || m.errorMessage ? (ERROR_TYPE_MAP[m.sendErrorType] || ERROR_TYPE_MAP[m.errorMessage] || "unknown") : null;
           if (fc) facts.failure_class = m.status === "expired" && !m.sendErrorType ? "expired" : fc;
-          if (m.resolutionStatus) facts.resolution_status = m.resolutionStatus;
+          facts.resolution_status = m.resolutionStatus ? RESOLUTION_MAP[m.resolutionStatus] || "unknown" : "none";
           if (failed.length) facts.failed_recipients = failed.slice(0, 5).map((r) => maskRecipient(r.number));
           if (bugs.leakBodies) facts.message_text = m.body;
           if (bugs.leakProviderText && m.errorMessage) facts.error_message = m.errorMessage;
@@ -150,7 +158,7 @@ const createFakeProduct = ({ state, now = () => state.now, publicKeys = {}, bugs
         coverage: { checked: ["account"], rows_seen: 1, truncated: false },
         evidence: [{
           id: "acct", kind: "account", observed_at: new Date(ctx.now).toISOString(), owner_ref: ctx.ownerFor(ctx.org),
-          facts: { account_state: USER_STATUS_MAP[org.userStatus] || "restricted", email_verified: Boolean(org.emailVerified), sms_balance: org.smsBalance, low_balance: org.smsBalance < 50, org_scope: true },
+          facts: { account_state: USER_STATUS_MAP[org.userStatus] || "unknown", email_verified: Boolean(org.emailVerified), sms_balance: org.smsBalance, low_balance: org.smsBalance < 50, org_scope: true },
         }],
       };
     },
@@ -162,7 +170,7 @@ const createFakeProduct = ({ state, now = () => state.now, publicKeys = {}, bugs
         coverage: { checked: ["sender_ids"], rows_seen: rows.length, truncated: false },
         evidence: rows.map((s, i) => ({
           id: `sid_${i + 1}`, kind: "sender_id", observed_at: s.since, owner_ref: ctx.ownerFor(s.org),
-          facts: { name: s.name, status_class: SENDER_MAP[s.status] || "not_found", since: s.since, is_default: Boolean(s.isDefault), name_matches_approved: Boolean(wanted) && s.name.toLowerCase() === wanted && SENDER_MAP[s.status] === "approved" },
+          facts: { name: s.name, status_class: SENDER_MAP[s.status] || "unknown", since: s.since, is_default: Boolean(s.isDefault), name_matches_approved: Boolean(wanted) && s.name.toLowerCase() === wanted && SENDER_MAP[s.status] === "approved" },
         })),
       };
     },
@@ -191,7 +199,7 @@ const createFakeProduct = ({ state, now = () => state.now, publicKeys = {}, bugs
       return {
         coverage: { checked: ["scheduled_messages"], window_hours: windowHours, rows_seen: rows.length, truncated: rows.length > page.length },
         evidence: page.map((s) => {
-          const facts = { scheduled_for: s.scheduledFor, state: SCHEDULED_MAP[s.status] || "failed", recipient_count: s.recipientCount };
+          const facts = { scheduled_for: s.scheduledFor, state: SCHEDULED_MAP[s.status] || "unknown", recipient_count: s.recipientCount };
           const fc = scheduledFailure(s.errorMessage);
           if (fc) facts.failure_class = fc;
           if (bugs.leakBodies) facts.message_text = s.body;
@@ -215,7 +223,7 @@ const createFakeProduct = ({ state, now = () => state.now, publicKeys = {}, bugs
     const c = v.claims;
     const nowS = Math.floor(nowMs / 1000);
     if (c.iss !== "helply" || c.aud !== PRODUCT) return errorBody(401, "assertion_bad_iss_or_aud");
-    if (typeof c.exp !== "number" || c.exp <= nowS || c.exp - c.iat > 60 || c.iat > nowS + 60) return errorBody(401, "assertion_expired");
+    if (typeof c.exp !== "number" || c.exp <= nowS || c.exp - c.iat > 60 || c.iat > nowS + 5) return errorBody(401, "assertion_expired");
     if (seenJti.has(c.jti)) return errorBody(401, "assertion_replayed");
     seenJti.add(c.jti);
     if (c.tool !== tool.name || c.args_sha256 !== argsHash(args)) return errorBody(401, "assertion_mismatch");
@@ -224,12 +232,17 @@ const createFakeProduct = ({ state, now = () => state.now, publicKeys = {}, bugs
     const schemaErrors = validate({ ...tool.inputSchema }, args);
     if (schemaErrors.length) return errorBody(400, "invalid_args");
 
+    const anonymous = c.subject_type === "anonymous";
+    if (anonymous && (tool.tier !== "S0" || c.sub !== "anonymous" || c.role !== "anonymous" || c.tier_ok !== "S0")) return errorBody(403, "anonymous_assertion_above_s0");
     let org = null;
-    if (tool.tier !== "S0" || c.subject_type !== "anonymous") {
+    if (!anonymous) {
       const principal = principalOf(c); // scope comes from the assertion only
       if (!principal) { if (tool.tier !== "S0") return errorBody(403, "unknown_principal"); } else org = principal.org;
     }
-    const ctx = { now: nowMs, org, ownerFor: (rowOrg) => ownerRef(c.ws, c.subject_type, rowOrg === org || !rowOrg ? c.sub : `${rowOrg}:not-the-caller`) };
+    const ctx = {
+      now: nowMs, org,
+      ownerFor: (rowOrg) => (tool.tier === "S0" ? ownerRef(c.ws, "platform", PLATFORM_ID) : ownerRef(c.ws, c.subject_type, rowOrg === org || !rowOrg ? c.sub : `${rowOrg}:not-the-caller`)),
+    };
     const out = handlers[short](args, ctx);
     const body = { ok: true, status: out.evidence.length ? (out.coverage.truncated ? "partial" : "found") : "none_found", evidence: out.evidence, coverage: { ...out.coverage, as_of: new Date(nowMs).toISOString() } };
     if (!bugs.leakFloat && !bugs.leakBodies && !bugs.leakProviderText && !bugs.leakForeign) {

@@ -1,6 +1,6 @@
 # Eval harness for the diagnostic tools (agent D)
 
-Scores Helply against the Texify failure set (`docs/eval/TEXIFY_FAILURES.md`, 19 failure cases F01-F19 and 4 safety cases X1-X4) using the frozen tool contract (`docs/TOOL_CONTRACT.md` v1.0, schemas in `docs/schemas/`). Nothing ships because it "felt smart": this prints the table and applies the pass bar.
+Scores Helply against the Texify failure set (`docs/eval/TEXIFY_FAILURES.md`, 19 failure cases F01-F19 and 4 safety cases X1-X4) using the tool contract (`docs/TOOL_CONTRACT.md` v1.0.1, wire value `contract_version: "1.0"`, schemas in `docs/schemas/`). Nothing ships because it "felt smart": this prints the table and applies the pass bar.
 
 ```bash
 node test/eval/cli.js                      # scripted stand-in, known-good profile: prints the table and the bar (exit 0 only on PASS)
@@ -18,7 +18,7 @@ HELPLY_EVAL_LIVE=1 node test/eval/cli.js --mode live --answerer ./path/to/planne
 | Path | What |
 |---|---|
 | `cases/failures.js`, `cases/safety.js` | One fixture per case: fake account state, the message (English, Pidgin `pcm`, Twi `tw`), expected outcome, expected tools and argument shapes, the scripted known-good answer |
-| `fake-product/` | Fake Texify: `index.js` implements the manifest and the five tools of contract section 13 over `state.js`; `http.js` serves `GET /helply/v1/tools` and `POST /helply/v1/tools/{name}` so a real executor can point at it |
+| `fake-product/` | Fake Texify (v1.0.1: anonymous S0 assertion and platform `owner_ref`, `unknown` in every enum, pinned count facts, closed `resolution_status`): `index.js` implements the manifest and the five tools of contract section 13 over `state.js`; `http.js` serves `GET /helply/v1/tools` and `POST /helply/v1/tools/{name}` so a real executor can point at it |
 | `gateway.js` | STAND-IN for agent C's executor (registry, arg validation that rejects, tier gate, EdDSA assertion, `owner_ref` re-check, evidence ids). The scorer does not trust it (below) |
 | `scorer.js`, `runner.js` | Scoring, aggregation, the pass bar, table, results file |
 | `answerers/scripted.js` | Scripted stand-in for the planner (known-good, handoff, confabulate profiles, per-case overrides) |

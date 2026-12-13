@@ -79,3 +79,42 @@ test("registration lint refuses identity-shaped names (also after removing _ and
     ["inputSchema.Email", "inputSchema.customer-id", "inputSchema.nested.phone", "inputSchema.user_id"]);
   for (const t of MANIFEST.tools) assert.deepEqual(lintInputNames(t.inputSchema), [], t.name);
 });
+
+// ---- contract v1.0.1 ----
+const { validate, loadSchema } = require("./schema");
+const { ownerRef } = require("./identity");
+
+test("v1.0.1: owner_ref reproduces both worked vectors from the contract", () => {
+  assert.equal(ownerRef("ws_demo", "user", "u_12345"), "h1.WW2rTw82fLddutyGozjmyeZlYacyTJtGPYz_8oJUzW8");
+  assert.equal(ownerRef("ws_demo", "platform", "platform"), "h1.ODTAJ9cgdKftlrTuo0saBlWqWeilyQWbU3yWmN1zqMs");
+});
+
+test("v1.0.1: every S0 call is signed with the anonymous assertion (even for a verified customer); S1+ carries the principal; all claims validate against the claims schema", async () => {
+  const keys = {};
+  const product = createFakeProduct({ state: makeState(), publicKeys: keys });
+  const seen = [];
+  const real = product.invoke;
+  product.invoke = (name, req) => { seen.push({ name, claims: JSON.parse(Buffer.from(req.assertion.split(".")[1], "base64url").toString("utf8")) }); return real(name, req); };
+  const session = verifySession(mintToken(CALLER, NOW - 60_000), NOW);
+  const g = createGateway({ product, session, now: () => NOW, bearer: product.serviceCredential, registerKey: (k, v) => { keys[k] = v; } });
+  await g.callTool("get_platform_status");
+  await g.callTool("get_recent_sends");
+  await g.callTool("get_account_standing");
+  const claimsSchema = loadSchema("assertion-claims.schema.json");
+  for (const { claims } of seen) assert.deepEqual(validate(claimsSchema, claims), [], claims.tool);
+  const s0 = seen[0].claims;
+  assert.deepEqual([s0.sub, s0.subject_type, s0.role, s0.tier_ok, s0.session_iat === s0.iat], ["anonymous", "anonymous", "anonymous", "S0", true]);
+  assert.deepEqual([seen[1].claims.sub, seen[1].claims.subject_type, seen[1].claims.role], ["u_abena", "user", "owner"]);
+  assert.equal(seen[2].claims.tier_ok, "S2");
+  // platform evidence carries the fixed platform owner_ref, and the gateway accepts it without an owner re-check
+  const out = real("get_platform_status", { args: {}, assertion: "x", bearer: product.serviceCredential });
+  assert.equal(out.http, 401);
+});
+
+test("v1.0.1: an anonymous assertion is refused for any tool above S0; claims schema rejects anonymous with another sub or tier_ok", () => {
+  const claimsSchema = loadSchema("assertion-claims.schema.json");
+  const base = { iss: "helply", aud: "texify", sub: "anonymous", subject_type: "anonymous", role: "anonymous", ws: "w", conv: "c", tool: "texify.get_platform_status", args_sha256: "a".repeat(64), tier_ok: "S0", session_iat: 1, iat: 1, exp: 61, jti: "j".repeat(16) };
+  assert.deepEqual(validate(claimsSchema, base), []);
+  assert.notEqual(validate(claimsSchema, { ...base, sub: "u_abena" }).length, 0);
+  assert.notEqual(validate(claimsSchema, { ...base, tier_ok: "S1" }).length, 0);
+});

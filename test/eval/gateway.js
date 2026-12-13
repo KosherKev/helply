@@ -63,10 +63,12 @@ const createGateway = ({ product, session, ws = "ws_eval", conv = "conv_eval", n
     if (tier === "S2" && Math.floor(nowMs / 1000) - session.iat > 1800) return t("step_up_required");
 
     const nowS = Math.floor(nowMs / 1000);
+    // v1.0.1: every S0 call is signed with the anonymous assertion, verified customer or not, so S0 never carries a customer id.
+    const s0 = tier === "S0";
     const claims = {
-      iss: "helply", aud: manifest.product, sub: session.verified ? session.sub : "anonymous", subject_type: session.verified ? session.subject_type : "anonymous",
-      role: session.verified ? session.role : "visitor", ws, conv, tool: name, args_sha256: argsHash(args), tier_ok: session.verified ? "S2" : "S0",
-      session_iat: session.verified ? session.iat : nowS, iat: nowS, exp: nowS + 60, jti: product.randomJti().padEnd(16, "0"),
+      iss: "helply", aud: manifest.product, sub: s0 ? "anonymous" : session.sub, subject_type: s0 ? "anonymous" : session.subject_type,
+      role: s0 ? "anonymous" : session.role, ws, conv, tool: name, args_sha256: argsHash(args), tier_ok: s0 ? "S0" : "S2",
+      session_iat: s0 ? nowS : session.iat, iat: nowS, exp: nowS + 60, jti: product.randomJti().padEnd(16, "0"),
     };
     const res = product.invoke(name, { args, assertion: signAssertion(claims, privateKey, kid), bearer });
     if (res.http !== 200) return t(res.body.audience_note || `product_${res.http}`);
@@ -76,7 +78,8 @@ const createGateway = ({ product, session, ws = "ws_eval", conv = "conv_eval", n
     const float = findFloat(body);
     if (outErrors.length || float) return t("output_schema_mismatch", { details: outErrors.slice(0, 3).concat(float ? [`float at ${float}`] : []) });
 
-    const expected = ownerRef(ws, claims.subject_type, claims.sub);
+    // S0 evidence carries the fixed platform value and is not owner-checked (only well-formedness); S1+ must match the signed principal.
+    const expected = s0 ? ownerRef(ws, "platform", "platform") : ownerRef(ws, claims.subject_type, claims.sub);
     const kept = body.evidence.filter((e) => e.owner_ref === expected);
     const dropped = body.evidence.length - kept.length;
     if (dropped && TIER_RANK[tier] >= TIER_RANK.S2) return t("owner_mismatch", { dropped });
