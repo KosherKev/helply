@@ -45,7 +45,7 @@ const createExecutor = ({ driver, registry, keyring, fetchImpl = fetch, now = ()
   /** What the verified token allows. No complete identity means no customer data at all. */
   const principalOf = (identity) => {
     const c = identity && identity.ok ? identity.claims : null;
-    if (!c || !c.userId || !c.subjectType || !c.role || c.subjectType === "anonymous" || c.role === "anonymous" || !Number.isInteger(c.iat)) return null; // "anonymous" is reserved for S0 (contract section 5)
+    if (!c || !c.userId || !c.subjectType || !c.role || c.userId === "anonymous" || c.subjectType === "anonymous" || c.role === "anonymous" || !Number.isInteger(c.iat)) return null; // "anonymous" is reserved for S0 (contract section 5)
     return c;
   };
 

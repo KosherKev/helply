@@ -48,19 +48,31 @@ const hasFloatLiteral = (text) => {
 const isMoney = (v) => v && typeof v === "object" && !Array.isArray(v) && Object.keys(v).sort().join() === "amount_minor,currency" && Number.isInteger(v.amount_minor) && Math.abs(v.amount_minor) <= 1e12 && typeof v.currency === "string" && /^[A-Z]{3}$/.test(v.currency);
 const isScalar = (v) => v === null || typeof v === "boolean" || Number.isInteger(v) || (typeof v === "string" && v.length <= 120) || isMoney(v);
 
-/** Validates one facts object against the contract (allow-listed by the tool's outputSchema.properties when it lists any). Returns [facts] or an error string. */
-const cleanFacts = (facts, schema, field = "facts") => {
+/**
+ * Validates one facts object against the contract. Only facts the tool's outputSchema.properties declares pass: a schema that declares none passes nothing
+ * (registration lint refuses such a manifest; this is the second lock). `required` names must be present and not null. Returns [facts] or an error string.
+ */
+const cleanFacts = (facts, schema, field = "facts", { open = false } = {}) => {
   if (!facts || typeof facts !== "object" || Array.isArray(facts)) return `${field} must be an object`;
-  const allow = schema && schema.properties && typeof schema.properties === "object" ? new Set(Object.keys(schema.properties)) : null;
+  const props = schema && schema.properties && typeof schema.properties === "object" && !Array.isArray(schema.properties) ? schema.properties : null;
+  const allow = open ? null : new Set(props ? Object.keys(props) : []);
   const out = {};
   for (const [k, v] of Object.entries(facts)) {
     if (FORBIDDEN_FACTS.has(k.toLowerCase())) continue;
-    if (allow && !allow.has(k)) continue; // unknown fields are dropped, not passed on
+    if (allow && !allow.has(k)) continue; // undeclared fields are dropped, not passed on
     if (!(isScalar(v) || (Array.isArray(v) && v.length <= 10 && v.every(isScalar)))) return `${field}.${k} has a value the contract does not allow`;
     if (COUNT_FACTS.has(k) && !(Number.isInteger(v) && v >= 0)) return `${field}.${k} must be a non-negative integer`;
     if (ENUMS[k] && !ENUMS[k].includes(v)) return `${field}.${k} is outside its closed enum`;
+    const d = props && props[k];
+    if (d && typeof d === "object") {
+      if (Array.isArray(d.enum) && !d.enum.includes(v)) return `${field}.${k} is outside the enum the tool declares`;
+      if (d.type === "integer" && v !== null && !Number.isInteger(v)) return `${field}.${k} must be an integer`;
+      if (d.type === "integer" && Number.isInteger(v) && ((Number.isInteger(d.minimum) && v < d.minimum) || (Number.isInteger(d.maximum) && v > d.maximum))) return `${field}.${k} is outside the declared range`;
+      if (d.type === "string" && v !== null && typeof v !== "string") return `${field}.${k} must be a string`;
+    }
     out[k] = v;
   }
+  if (schema && Array.isArray(schema.required)) for (const k of schema.required) if (out[k] === undefined || out[k] === null) return `${field}.${k} is required and missing`;
   if (Object.keys(out).length > 32) return `${field} has more than 32 properties`;
   return [out];
 };
@@ -109,7 +121,7 @@ const processResponse = (res, ctx) => {
       facts: redact(f[0]),
     });
     if (row.internal_facts !== undefined) {
-      const i = cleanFacts(row.internal_facts, null, "internal_facts");
+      const i = cleanFacts(row.internal_facts, null, "internal_facts", { open: true });
       if (typeof i === "string") return { ok: false, reason: "schema_mismatch", detail: i };
       internal.push({ evidenceId: id, facts: redact(i[0]) }); // ticket only: never returned in `evidence`
     }

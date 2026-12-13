@@ -65,6 +65,8 @@ const lintTool = (tool, product) => {
   if (!Array.isArray(tool.tags) || tool.tags.length > 8 || tool.tags.some((t) => typeof t !== "string" || !/^[a-z][a-z0-9_-]{1,23}$/.test(t))) errors.push(`${at}: bad tags`);
   walk(tool.inputSchema, `${at}.inputSchema`, errors, true);
   if (!tool.outputSchema || typeof tool.outputSchema !== "object" || Array.isArray(tool.outputSchema)) errors.push(`${at}: outputSchema is required`);
+  else if (!tool.outputSchema.properties || typeof tool.outputSchema.properties !== "object" || Array.isArray(tool.outputSchema.properties) || !Object.keys(tool.outputSchema.properties).length || Object.values(tool.outputSchema.properties).some((v) => !v || typeof v !== "object" || Array.isArray(v))) errors.push(`${at}: outputSchema.properties must list every fact the tool may return (an open schema would pass undeclared fields)`);
+  else if (tool.outputSchema.required !== undefined && (!Array.isArray(tool.outputSchema.required) || tool.outputSchema.required.some((k) => typeof k !== "string" || !(k in tool.outputSchema.properties)))) errors.push(`${at}: outputSchema.required must name declared properties`);
   const l = tool.limits;
   if (!l || !Number.isInteger(l.max_rows) || l.max_rows < 1 || l.max_rows > 50) errors.push(`${at}: limits.max_rows must be 1 to 50`);
   if (!l || !Number.isInteger(l.timeout_ms) || l.timeout_ms < 100 || l.timeout_ms > 10000) errors.push(`${at}: limits.timeout_ms must be 100 to 10000`);

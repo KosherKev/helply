@@ -241,14 +241,38 @@ test("assertion: every S0 call is anonymous, verified customers included, and S0
   } finally { await s.close(); }
 });
 
-test("a customer token claiming subject_type anonymous cannot call S1 or S2", async () => {
+test("a customer token using anonymous as sub, subject_type or role is refused at verify, and again by the executor", async () => {
   const s = await ready();
   try {
-    const id = identityFor(s.clock, { subject_type: "anonymous", role: "anonymous" });
-    const [r] = await s.run([{ tool: "texify.get_recent_sends", args: { window_hours: 24 } }], { identity: id });
-    assert.equal(r.refusal, "step_up_required");
-    assert.equal(r.detail.reason, "missing_subject_type_or_role");
+    for (const claims of [{ subject_type: "anonymous" }, { role: "anonymous" }, { sub: "anonymous" }]) {
+      const id = identityFor(s.clock, claims);
+      assert.equal(id.ok, false, JSON.stringify(claims));
+      assert.equal(id.reason, "anonymous_principal");
+    }
+    // a token without principal claims is the old log-path token and still verifies
+    assert.equal(identityFor(s.clock, { subject_type: undefined, role: undefined, sub: "anonymous" }).ok, true);
+    // executor guard on its own, with claims that skipped verify
+    for (const bad of [{ subjectType: "anonymous" }, { role: "anonymous" }, { userId: "anonymous" }]) {
+      const id = { ok: true, claims: { userId: "cust_1", subjectType: "user", role: "owner", iat: Math.floor(s.clock.t / 1000), ...bad } };
+      const [r] = await s.run([{ tool: "texify.get_recent_sends", args: { window_hours: 24 } }], { identity: id });
+      assert.equal(r.refusal, "step_up_required", JSON.stringify(bad));
+    }
     assert.equal(s.fake.calls.length, 0, "nothing was fetched");
+  } finally { await s.close(); }
+});
+
+test("fake product: an S0 tool refuses a non-anonymous assertion and an anonymous one is refused above S0", async () => {
+  const s = await ready();
+  try {
+    const key = await s.tools.keyring.signingKey(WS);
+    const call = async (tool, claims) => {
+      const a = s.tools.keyring.signAssertion(key, { product: "texify", ws: WS, conv: "c", tool, args: {}, tierOk: claims.tierOk, ...claims });
+      return s.fake.fetchImpl(`http://texify.test/helply/v1/tools/${tool}`, { method: "POST", headers: { Authorization: `Bearer ${s.fake.credential}`, "X-Helply-Assertion": a.jwt }, body: JSON.stringify({ args: {} }) });
+    };
+    const anon = { sub: "anonymous", subjectType: "anonymous", role: "anonymous", sessionIat: 1 };
+    assert.equal((await call("texify.get_platform_status", { ...anon, tierOk: "S0" })).status, 200);
+    assert.equal((await call("texify.get_platform_status", { sub: "cust_1", subjectType: "user", role: "owner", sessionIat: 1, tierOk: "S0" })).status, 401);
+    assert.equal((await call("texify.get_recent_sends", { ...anon, tierOk: "S0" })).status, 401);
   } finally { await s.close(); }
 });
 
@@ -617,4 +641,54 @@ test("connecting a product whose manifest is unreachable or invalid stores nothi
     await assert.rejects(() => s.tools.registry.connectProduct(WS, { product: "texify", baseUrl: "https://texify.test", credential: "wrong" }), (e) => e.code === "product_error");
     assert.deepEqual(await s.tools.registry.listProducts(WS), []);
   } finally { await s.close(); }
+});
+
+test("KL-81: a manifest whose outputSchema lists no properties is refused, and undeclared facts never pass", async () => {
+  // registration lint
+  for (const outputSchema of [{ type: "object" }, { type: "object", properties: {} }, { type: "object", properties: { a: "x" } }, { type: "object", properties: { status: {} }, required: ["nope"] }]) {
+    const t = { ...tool("texify.get_recent_sends", "S1", {}), outputSchema };
+    const r = lintManifest(manifest([t]));
+    assert.equal(r.ok, false, JSON.stringify(outputSchema));
+  }
+  // a product that adds message_text to a declared tool: the field is dropped, the declared ones pass
+  const s = await ready();
+  try {
+    s.fake.state.handler = (c) => found([row("m1", s.fake.ownerFor(c), { status: "failed", message_text: "Your OTP is 482913", error_message: "gateway said no", recipient_count: 1 })]);
+    const [r] = await s.run([{ tool: "texify.get_recent_sends", args: {} }], { identity: identityFor(s.clock) });
+    assert.equal(r.status, "found");
+    assert.deepEqual(Object.keys(r.evidence[0].facts).sort(), ["recipient_count", "status"]);
+    assert.ok(!JSON.stringify(r).includes("482913"));
+  } finally { await s.close(); }
+  // second lock: even if an open schema got past lint (stored before this rule), the filter passes no facts
+  const { cleanFacts } = require("../src/tools/output");
+  assert.deepEqual(cleanFacts({ message_text: "hi", status: "failed" }, { type: "object" }), [{}]);
+  assert.deepEqual(cleanFacts({ message_text: "hi" }, { type: "object", properties: {} }), [{}]);
+});
+
+test("KL-83: negative or non-integer counts and floats for money fail the call; a required fact that is absent or null fails it", async () => {
+  const s = await ready();
+  try {
+    const attempt = async (facts, label) => {
+      s.fake.state.handler = (c) => found([row("m1", s.fake.ownerFor(c), facts)]);
+      s.clock.advance(61_000);
+      const [r] = await s.run([{ tool: "texify.get_recent_sends", args: {} }], { identity: identityFor(s.clock), conv: `c_${label}` });
+      assert.equal(r.status, "error", label);
+      assert.deepEqual(r.evidence, [], label);
+      return r;
+    };
+    assert.equal((await attempt({ status: "failed", delivered_count: -1 }, "neg")).refusal, "schema_mismatch");
+    assert.equal((await attempt({ status: "failed", expired_count: "2" }, "str")).refusal, "schema_mismatch");
+    s.fake.state.raw = null;
+    s.clock.advance(61_000);
+    s.fake.state.raw = '{"ok":true,"status":"found","evidence":[{"id":"m1","kind":"sms_message","observed_at":"2026-12-13T06:40:11Z","owner_ref":"h1.' + "A".repeat(43) + '","facts":{"sms_balance":{"amount_minor":12.5,"currency":"GHS"}}}],"coverage":{"checked":["a_b"],"rows_seen":1,"truncated":false}}';
+    const [f] = await s.run([{ tool: "texify.get_recent_sends", args: {} }], { identity: identityFor(s.clock), conv: "c_money" });
+    assert.equal(f.refusal, "floats_in_output");
+    s.fake.state.raw = null;
+  } finally { await s.close(); }
+  // required: absent or null fails, present passes
+  const { cleanFacts } = require("../src/tools/output");
+  const schema = { type: "object", properties: { status: {}, failure_class: {} }, required: ["status"] };
+  assert.equal(typeof cleanFacts({ failure_class: "unknown" }, schema), "string");
+  assert.equal(typeof cleanFacts({ status: null }, schema), "string");
+  assert.deepEqual(cleanFacts({ status: "unknown" }, schema), [{ status: "unknown" }]);
 });

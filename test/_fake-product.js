@@ -7,12 +7,14 @@
 const { verifyAssertion, ownerRef } = require("../src/tools");
 const { argsSha256 } = require("../src/tools/jcs");
 
+// Every fact the tests below may return. A product MUST list its facts: an open outputSchema is refused at registration.
+const OUT = Object.fromEntries(["status", "failure_class", "source", "resolution_status", "recipient_count", "delivered_count", "failed_count", "accepted_count", "queued_count", "expired_count", "account_state", "sms_balance", "sms_sending", "kind", "state", "since", "balance", "status_class", "nested", "sender_name", "api_token"].map((k) => [k, {}]));
 const tool = (name, tier, props = {}, extra = {}) => ({
   name, family: "messages_sent", tier, tags: ["sms"],
   description: `Test tool ${name}: recent sends for the signed-in customer, with a failure class per message.`,
   when_not_to_use: "Payments or suspension.",
   inputSchema: { type: "object", additionalProperties: false, properties: props },
-  outputSchema: { type: "object" },
+  outputSchema: { type: "object", properties: OUT },
   limits: { max_rows: 10, max_window_hours: 72, timeout_ms: 500 },
   ...extra,
 });
@@ -49,6 +51,9 @@ const createFakeProduct = ({ product = "texify", tools = defaultTools(), credent
     const t = state.manifest.tools.find((x) => x.name === name);
     const rank = { S0: 0, S1: 1, S2: 2, S3: 3 };
     if (c.iss !== "helply" || c.aud !== product || c.exp <= nowS || c.exp - c.iat > 60 || c.tool !== name || c.args_sha256 !== argsSha256(args) || !t || rank[t.tier] > rank[c.tier_ok]) return reject("bad_claims");
+    // an S0 tool accepts only the anonymous form (contract section 5), and the anonymous form is refused for anything above S0
+    const anon = c.sub === "anonymous" && c.subject_type === "anonymous" && c.role === "anonymous";
+    if ((t.tier === "S0") !== anon && (t.tier === "S0" || c.subject_type === "anonymous" || c.sub === "anonymous" || c.role === "anonymous")) return reject("anonymous_form_mismatch");
     if (seenJti.has(c.jti)) return reject("replayed_jti");
     seenJti.add(c.jti);
     calls.push({ name, args, claims: c, kid: a.header.kid });
@@ -61,4 +66,4 @@ const createFakeProduct = ({ product = "texify", tools = defaultTools(), credent
   return { fetchImpl, keys, calls, state, credential, seenJti, ownerFor: (c) => ownerRef({ ws: c.ws, subjectType: c.subject_type, id: c.sub }) };
 };
 
-module.exports = { createFakeProduct, tool, manifest, defaultTools, row, found, coverage, WINDOW, LAST4 };
+module.exports = { OUT, createFakeProduct, tool, manifest, defaultTools, row, found, coverage, WINDOW, LAST4 };
