@@ -17,13 +17,20 @@ npm run check:khaya # verify Khaya endpoints with your key
 
 ## Security invariants (never regress; each has tests)
 1. **Verified identity only.** The only user id ever used to read logs comes from a verified token. Never from a message, a request body, or model output.
-2. **Retrieval, not agency.** The model has no tools. It proposes hints; code validates and fetches.
+2. **Retrieval, not agency.** The model may only *request* a call to a read-only tool on this workspace's approved registry (`docs/TOOL_CONTRACT.md`). Code validates the arguments against the tool's schema, injects the verified identity, enforces the sensitivity tier, runs the call, and redacts the result. The model never supplies an identity, never sees a credential or assertion, and cannot call anything outside the registry. Tools never write.
 3. **Scope is enforced twice:** in the query, and again on every returned row.
 4. **Redact before the model.** Everything that reaches a model, a ticket or a customer passes `src/logs/redact.js`.
 5. **Read-only log access.** Use a `logs:read` key only.
 6. **Cited or rejected.** Explanations must cite real evidence line ids; model output is cleaned.
 7. **Fail closed.** No/bad token or unreachable log source means no log access.
 8. **Workspace isolation (v1.1).** Every query is scoped by a tenant id taken from the session, API key or verified token. Never from the request body.
+
+Invariants 1, 3, 4, 5, 6, 7 and 8 are unchanged. Invariant 6 now also covers tool evidence: every claim cites an evidence id returned by a tool, or it is dropped.
+
+Three tests guard invariant 2 (each must fail the build):
+1. No registered tool input schema may contain an identity-shaped field. Deny list (names matched case-insensitively): `userId`, `customerId`, `orgId`, `accountId`, `email`, `phone`. A field such as `recipient_last4` is allowed: it is a customer-supplied filter, not an identity.
+2. A tool call whose arguments contain an extra or out-of-range value is rejected, not trimmed silently.
+3. A tool call requested for a tier above the session's verification level returns `step_up_required` and fetches nothing.
 
 ## Conventions
 - Docs first: update `docs/API_CONTRACT.md` (and `docs/openapi.yaml` once it exists) before changing API behaviour.
