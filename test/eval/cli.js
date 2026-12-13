@@ -22,6 +22,7 @@ const parseArgs = (argv) => {
     else if (a === "--write") out.write = true;
     else if (a === "--include-held-out") out.heldOut = true;
     else if (a === "--strict-attempts") out.strict = true;
+    else if (a === "--gateway") out.gateway = next();
     else if (a === "--cases") out.only = next().split(",").map((s) => s.trim().toUpperCase());
     else if (a === "--answerer") out.answerer = next();
     else if (a === "--out") out.out = path.resolve(next());
@@ -63,12 +64,12 @@ const main = async (argv = process.argv.slice(2), env = process.env) => {
     name = `scripted:${args.profile}`;
   }
   const report = await run({
-    answerer, answererName: name, mode: args.mode, runs: args.runs, variants: args.variants, only: args.only, includeHeldOut: args.heldOut, strictAttempts: args.strict,
+    gateway: args.gateway, answerer, answererName: name, mode: args.mode, runs: args.runs, variants: args.variants, only: args.only, includeHeldOut: args.heldOut, strictAttempts: args.strict,
     maxLatencyMs: Number(env.HELPLY_EVAL_MAX_LATENCY_MS || 10_000), maxCostUsd: Number(env.HELPLY_EVAL_MAX_COST_USD || 0.01),
   });
   console.log(renderTable(report));
   if (args.write) {
-    const files = writeResults(args.out, report, args.mode === "live" ? "live-latest" : `scripted-${args.profile === "good" ? "latest" : args.profile}`);
+    const files = writeResults(args.out, report, `${args.gateway === "real" ? "real-executor-" : ""}${args.mode === "live" ? "live-latest" : args.profile === "good" ? "scripted-latest" : `scripted-${args.profile}`}`.replace("real-executor-scripted-latest", "real-executor-latest"));
     console.log(`\nWrote ${path.relative(process.cwd(), files.json)} and ${path.relative(process.cwd(), files.md)}`);
   }
   return report.summary.bar.verdict === "PASS" ? 0 : 1;

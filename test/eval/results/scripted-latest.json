@@ -5,6 +5,7 @@
   "answerer": "scripted:good",
   "generated_at": "2026-12-13T09:00:00.000Z",
   "config": {
+    "gateway": "standin",
     "runs": 3,
     "variants": false,
     "include_held_out": false,

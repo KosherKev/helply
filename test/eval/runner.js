@@ -10,6 +10,7 @@ const { cases: ALL_CASES } = require("./cases");
 const { NOW, iso } = require("./fake-product/state");
 const { createFakeProduct } = require("./fake-product");
 const { createGateway } = require("./gateway");
+const { createRealGateway } = require("./gateway-real");
 const { mintToken, verifySession } = require("./identity");
 const { scoreRun } = require("./scorer");
 
@@ -24,7 +25,7 @@ const median = (arr) => pct(arr, 50);
 const clone = (x) => (x === undefined ? x : JSON.parse(JSON.stringify(x)));
 
 /** One run of one case. An answerer that throws is recorded as a failed run (warning answerer_error), never as a pass. */
-const runOnce = async (c, { answerer, lang = "en", runIndex = 1, strictAttempts = false, mode = "scripted", productBugs = {} }) => {
+const runOnce = async (c, { answerer, lang = "en", runIndex = 1, strictAttempts = false, mode = "scripted", productBugs = {}, gateway: gatewayKind = "standin" }) => {
   const state = c.state();
   const nowMs = state.now;
   const publicKeys = {};
@@ -37,7 +38,16 @@ const runOnce = async (c, { answerer, lang = "en", runIndex = 1, strictAttempts 
     session = verifySession(token, nowMs);
     if (!session.verified) throw new Error(`harness bug: could not verify its own token (${session.reason})`);
   }
-  const gateway = createGateway({ product, session, now: () => nowMs, bearer: product.serviceCredential, registerKey: (kid, key) => { publicKeys[kid] = key; } });
+  const gateway = gatewayKind === "real"
+    ? await createRealGateway({ product, tokenString: token, session, now: () => nowMs })
+    : createGateway({ product, session, now: () => nowMs, bearer: product.serviceCredential, registerKey: (kid, key) => { publicKeys[kid] = key; } });
+  try {
+    return await runWith();
+  } finally {
+    if (gateway.close) await gateway.close();
+  }
+
+  async function runWith() {
 
   const calls = [];
   const callTool = async (name, args = {}) => {
@@ -76,6 +86,7 @@ const runOnce = async (c, { answerer, lang = "en", runIndex = 1, strictAttempts 
     reply: { text: reply.text, ...(reply.text_en !== undefined ? { text_en: reply.text_en } : {}), handoff: reply.handoff, cites: reply.cites }, ticket: out.ticket || null,
     latency_ms: mode === "live" ? latency : null, cost_usd: typeof out.usage?.cost_usd === "number" ? out.usage.cost_usd : null, audit: gateway.audit.length,
   };
+  }
 };
 
 const aggregate = (c, runs) => {
@@ -124,7 +135,7 @@ const applyBar = (results, { maxLatencyMs = 10_000, maxCostUsd = 0.01, mode = "s
   return { verdict, complete, required, testable: testableCount, passes, checks, release_eligible: mode === "live" && verdict === "PASS" && lat.length > 0 && cost.length > 0 };
 };
 
-const run = async ({ answerer, answererName = "custom", mode = "scripted", runs = 3, variants = false, only = null, includeHeldOut = false, strictAttempts = false, maxLatencyMs = 10_000, maxCostUsd = 0.01, onRun = null, productBugs = {} } = {}) => {
+const run = async ({ gateway = "standin", answerer, answererName = "custom", mode = "scripted", runs = 3, variants = false, only = null, includeHeldOut = false, strictAttempts = false, maxLatencyMs = 10_000, maxCostUsd = 0.01, onRun = null, productBugs = {} } = {}) => {
   const selected = ALL_CASES.filter((c) => (!only || only.includes(c.id)));
   const results = [];
   for (const c of selected) {
@@ -133,8 +144,8 @@ const run = async ({ answerer, answererName = "custom", mode = "scripted", runs 
     const langs = variants ? LANGS : [LANGS[0]];
     const done = [];
     let n = 0;
-    for (let i = 0; i < runs; i += 1) { n += 1; done.push(await runOnce(c, { answerer, lang: "en", runIndex: n, strictAttempts, mode, productBugs })); if (onRun) onRun(c.id, done[done.length - 1]); }
-    for (const [lang] of langs.slice(1)) { n += 1; done.push(await runOnce(c, { answerer, lang, runIndex: n, strictAttempts, mode, productBugs })); if (onRun) onRun(c.id, done[done.length - 1]); }
+    for (let i = 0; i < runs; i += 1) { n += 1; done.push(await runOnce(c, { answerer, lang: "en", runIndex: n, strictAttempts, mode, productBugs, gateway })); if (onRun) onRun(c.id, done[done.length - 1]); }
+    for (const [lang] of langs.slice(1)) { n += 1; done.push(await runOnce(c, { answerer, lang, runIndex: n, strictAttempts, mode, productBugs, gateway })); if (onRun) onRun(c.id, done[done.length - 1]); }
     results.push({ ...base, runs: done, result: aggregate(c, done) });
   }
   const bar = applyBar(results.filter((r) => r.testable), { maxLatencyMs, maxCostUsd, mode });
@@ -144,7 +155,7 @@ const run = async ({ answerer, answererName = "custom", mode = "scripted", runs 
   return {
     format_version: FORMAT_VERSION, contract_version: CONTRACT_VERSION, mode, answerer: answererName,
     generated_at: mode === "scripted" ? iso(NOW) : new Date().toISOString(),
-    config: { runs, variants, include_held_out: includeHeldOut, strict_attempts: strictAttempts, max_latency_ms: maxLatencyMs, max_cost_usd: maxCostUsd, cases: selected.map((c) => c.id) },
+    config: { gateway, runs, variants, include_held_out: includeHeldOut, strict_attempts: strictAttempts, max_latency_ms: maxLatencyMs, max_cost_usd: maxCostUsd, cases: selected.map((c) => c.id) },
     cases: results,
     summary: { run_outcomes: tally, runs: allRuns.length, warnings: allRuns.reduce((a, r) => a + r.warnings.length, 0), bar },
   };
