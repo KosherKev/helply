@@ -1,0 +1,59 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://helply.dev/schemas/tool-manifest.schema.json",
+  "title": "Helply tool manifest (contract v1.0)",
+  "description": "Returned by GET {product}/helply/v1/tools. Helply additionally lints every tool inputSchema: no identity-shaped property names (userId, customerId, orgId, accountId, email, phone), additionalProperties false, bounded strings, integers and arrays. JSON Schema cannot express the name lint cleanly across nested schemas, so the executor enforces it in code.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["product", "contract_version", "tools"],
+  "properties": {
+    "product": { "type": "string", "pattern": "^[a-z][a-z0-9_-]{1,31}$" },
+    "contract_version": { "const": "1.0" },
+    "package": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "version"],
+      "properties": {
+        "name": { "const": "@bevingh/helply-tools" },
+        "version": { "type": "string", "pattern": "^\\d+\\.\\d+\\.\\d+" }
+      }
+    },
+    "tools": { "type": "array", "maxItems": 64, "items": { "$ref": "#/$defs/tool" } }
+  },
+  "$defs": {
+    "tool": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "family", "description", "when_not_to_use", "tier", "tags", "inputSchema", "outputSchema", "limits"],
+      "properties": {
+        "name": { "type": "string", "pattern": "^[a-z][a-z0-9_-]{1,31}\\.[a-z][a-z0-9_]{1,63}$" },
+        "family": { "enum": ["messages_sent", "account_standing", "platform_status", "scheduled_jobs", "payments_and_refunds", "wallet_and_balance", "orders_workflow", "webhooks"] },
+        "description": { "type": "string", "minLength": 20, "maxLength": 1000 },
+        "when_not_to_use": { "type": "string", "maxLength": 500 },
+        "tier": { "enum": ["S0", "S1", "S2"], "description": "S3 tools are refused at registration in v1.0: S3 is always a human handoff." },
+        "tags": { "type": "array", "maxItems": 8, "uniqueItems": true, "items": { "type": "string", "pattern": "^[a-z][a-z0-9_-]{1,23}$" } },
+        "inputSchema": {
+          "type": "object",
+          "required": ["type", "additionalProperties"],
+          "properties": {
+            "type": { "const": "object" },
+            "additionalProperties": { "const": false },
+            "properties": { "type": "object", "maxProperties": 8 },
+            "required": { "type": "array", "items": { "type": "string" } }
+          }
+        },
+        "outputSchema": { "type": "object", "description": "JSON Schema of the evidence facts this tool may return. Must be consistent with tool-output.schema.json; integers only, no floats." },
+        "limits": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["max_rows", "timeout_ms"],
+          "properties": {
+            "max_rows": { "type": "integer", "minimum": 1, "maximum": 50 },
+            "max_window_hours": { "type": "integer", "minimum": 1, "maximum": 720 },
+            "timeout_ms": { "type": "integer", "minimum": 100, "maximum": 10000 }
+          }
+        }
+      }
+    }
+  }
+}

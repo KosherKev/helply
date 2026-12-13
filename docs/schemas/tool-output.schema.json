@@ -1,0 +1,93 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://helply.dev/schemas/tool-output.schema.json",
+  "title": "Helply tool output (contract v1.0)",
+  "description": "Response body of POST {product}/helply/v1/tools/{name}. Numbers are integers only (floats are refused). none_found must look identical for foreign and missing ids.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["ok", "status", "evidence", "coverage"],
+  "properties": {
+    "ok": { "type": "boolean" },
+    "status": { "enum": ["found", "none_found", "partial", "error"] },
+    "evidence": { "type": "array", "maxItems": 50, "items": { "$ref": "#/$defs/evidence" } },
+    "coverage": { "$ref": "#/$defs/coverage" },
+    "audience_note": { "type": "string", "maxLength": 200 }
+  },
+  "allOf": [
+    { "if": { "properties": { "status": { "const": "none_found" } } }, "then": { "properties": { "ok": { "const": true }, "evidence": { "maxItems": 0 } } } },
+    { "if": { "properties": { "status": { "const": "error" } } }, "then": { "properties": { "ok": { "const": false }, "evidence": { "maxItems": 0 } } } },
+    { "if": { "properties": { "status": { "enum": ["found", "partial"] } } }, "then": { "properties": { "ok": { "const": true } } } }
+  ],
+  "$defs": {
+    "money": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["amount_minor", "currency"],
+      "properties": {
+        "amount_minor": { "type": "integer", "minimum": -1000000000000, "maximum": 1000000000000 },
+        "currency": { "type": "string", "pattern": "^[A-Z]{3}$" }
+      }
+    },
+    "scalar": {
+      "oneOf": [
+        { "type": "string", "maxLength": 120 },
+        { "type": "integer" },
+        { "type": "boolean" },
+        { "type": "null" },
+        { "$ref": "#/$defs/money" }
+      ]
+    },
+    "evidence": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "kind", "observed_at", "owner_ref", "facts"],
+      "properties": {
+        "id": { "type": "string", "pattern": "^[A-Za-z0-9_-]{1,64}$", "description": "Opaque product id as returned by the product; Helply mints its own ev_ ids." },
+        "kind": { "type": "string", "pattern": "^[a-z][a-z0-9_]{1,31}$" },
+        "observed_at": { "type": "string", "format": "date-time" },
+        "age_minutes": { "type": "integer", "minimum": 0 },
+        "expected_delay_minutes": { "type": ["integer", "null"], "minimum": 0 },
+        "owner_ref": { "type": "string", "pattern": "^h1\\.[A-Za-z0-9_-]{43}$" },
+        "facts": {
+          "type": "object",
+          "maxProperties": 32,
+          "additionalProperties": {
+            "oneOf": [
+              { "$ref": "#/$defs/scalar" },
+              { "type": "array", "maxItems": 10, "items": { "$ref": "#/$defs/scalar" } }
+            ]
+          },
+          "properties": {
+            "status": { "enum": ["queued", "accepted_not_confirmed", "delivered", "failed", "partial", "expired", "cancelled"] },
+            "failure_class": { "enum": ["insufficient_credits", "provider_balance", "provider_refused", "provider_unavailable", "delivery_failed", "expired", "sender_not_approved", "invalid_recipient", "abandoned_midsend", "suppressed", "bounced", "no_device_token", "skipped_by_preference", "gave_up_after_retries", "not_completed_by_payer", "amount_mismatch", "duplicate", "reversed_by_network", "awaiting_review", "unknown"] },
+            "source": { "enum": ["api", "dashboard", "scheduled"] },
+            "status_class": { "enum": ["approved", "waiting_provider", "rejected", "not_found"] },
+            "account_state": { "enum": ["active", "pending_approval", "restricted", "locked_temporarily", "deactivated"] },
+            "sms_sending": { "enum": ["normal", "delayed", "held"] },
+            "kind": { "enum": ["none", "sending_held", "sending_delayed", "elevated_failures", "international_affected"] },
+            "state": { "enum": ["pending", "sent", "failed", "abandoned", "processing", "succeeded", "held_for_review", "refunded", "reversed", "placed", "in_progress", "awaiting_party", "completed", "cancelled"] },
+            "entry_type": { "enum": ["topup", "debit", "hold", "release", "charge", "refund", "adjustment", "reversal"] },
+            "awaiting": { "enum": ["customer", "staff", "provider", "system"] }
+          }
+        },
+        "internal_facts": {
+          "type": "object",
+          "description": "Ticket only. Never passed to the customer reply step. Same scalar rules as facts. Default: absent.",
+          "additionalProperties": { "$ref": "#/$defs/scalar" }
+        }
+      }
+    },
+    "coverage": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["checked", "rows_seen", "truncated"],
+      "properties": {
+        "checked": { "type": "array", "minItems": 1, "maxItems": 8, "items": { "type": "string", "pattern": "^[a-z][a-z0-9_]{1,31}$" } },
+        "window_hours": { "type": "integer", "minimum": 1, "maximum": 720 },
+        "rows_seen": { "type": "integer", "minimum": 0 },
+        "truncated": { "type": "boolean" },
+        "as_of": { "type": "string", "format": "date-time" }
+      }
+    }
+  }
+}
