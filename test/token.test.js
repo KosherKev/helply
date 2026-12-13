@@ -45,3 +45,18 @@ test("garbage and unconfigured secret fail closed", () => {
   assert.equal(verify(undefined, SECRET).ok, false);
   assert.equal(verify(sign({ sub: "u" }, SECRET), "").reason, "not_configured");
 });
+
+test("subject_type and role are carried when well formed, and read as null otherwise (tools fail closed on null)", () => {
+  const ok = verify(sign({ sub: "usr_1", subject_type: "user", role: "owner" }, SECRET, { now: NOW }), SECRET, { now: NOW });
+  assert.equal(ok.claims.subjectType, "user");
+  assert.equal(ok.claims.role, "owner");
+  assert.equal(ok.claims.iat, NOW / 1000);
+  const old = verify(sign({ sub: "usr_1" }, SECRET, { now: NOW }), SECRET, { now: NOW });
+  assert.equal(old.ok, true, "a token without them still verifies for the log path");
+  assert.equal(old.claims.subjectType, null);
+  assert.equal(old.claims.role, null);
+  const bad = verify(sign({ sub: "usr_1", subject_type: "User Table", role: 7 }, SECRET, { now: NOW }), SECRET, { now: NOW });
+  assert.equal(bad.ok, true);
+  assert.equal(bad.claims.subjectType, null);
+  assert.equal(bad.claims.role, null);
+});

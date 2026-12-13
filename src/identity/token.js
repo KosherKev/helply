@@ -8,6 +8,9 @@
  */
 const crypto = require("node:crypto");
 
+// Same shape the assertion schema allows for `subject_type` and `role`.
+const PRINCIPAL = { test: (v) => typeof v === "string" && /^[a-z][a-z0-9_]{1,31}$/.test(v) };
+
 const b64u = (input) => Buffer.from(input).toString("base64url");
 
 const sign = (claims, secret, { ttlSeconds = 900, now = Date.now() } = {}) => {
@@ -25,7 +28,7 @@ const safeEqual = (a, b) => {
   return ab.length === bb.length && crypto.timingSafeEqual(ab, bb);
 };
 
-/** @returns {{ok:true, claims:{userId,name,tenant,exp}} | {ok:false, reason:string}} */
+/** @returns {{ok:true, claims:{userId,name,tenant,exp,iat,subjectType|null,role|null}} | {ok:false, reason:string}} */
 const verify = (token, secret, { now = Date.now(), maxAgeSeconds = 900, visitorId, publicKey, alg } = {}) => {
   const fail = (reason) => ({ ok: false, reason });
   if (!secret && !publicKey) return fail("not_configured");
@@ -76,6 +79,10 @@ const verify = (token, secret, { now = Date.now(), maxAgeSeconds = 900, visitorI
       name: typeof claims.name === "string" ? claims.name.slice(0, 80) : null,
       tenant: typeof claims.tenant === "string" ? claims.tenant.slice(0, 80) : null,
       exp: claims.exp,
+      iat: claims.iat,
+      // Tool access needs both (docs/TOOL_CONTRACT.md section 5). Anything that is not a well-formed value reads as null, and the executor fails closed on null.
+      subjectType: PRINCIPAL.test(claims.subject_type) ? claims.subject_type : null,
+      role: PRINCIPAL.test(claims.role) ? claims.role : null,
       visitorId: typeof claims.vid === "string" ? claims.vid : null,
       jti: typeof claims.jti === "string" ? claims.jti.slice(0, 80) : null,
     },
