@@ -17,6 +17,7 @@ const { createWebhookService } = require("./webhooks/service");
 const { createMailer } = require("./mailer");
 const { createBudget } = require("./budget");
 const { getText } = require("./webhooks/ssrf");
+const { createTools } = require("./tools");
 const crypto2 = require("node:crypto");
 
 /** Express 4 does not catch rejected promises: forward them to the error handler. Keeps `.rule` (read by the contract tests). */
@@ -134,11 +135,18 @@ const buildApp = (config = load(), overrides = {}) => {
     })
   );
 
+  // Read-only diagnostic tools (docs/TOOL_CONTRACT.md). The checks on the product URL live in routes/tools.js and run at connect time.
+  ctx.tools = overrides.tools || createTools({
+    driver: repo.driver, vault, fetchImpl, checkUrl: (u) => ctx.checkToolUrl(u),
+    onAlert: (ws, a) => repo.addAudit(ws, { actorType: "system", action: a.kind, detail: { product: a.product } }),
+  });
+
   ctx.core = require("./routes/converse")(ctx);
   ctx.onboarding = require("./onboarding")(ctx);
   require("./routes/support")(ctx);
   require("./routes/account")(ctx);
   require("./routes/connections")(ctx);
+  require("./routes/tools")(ctx);
   require("./routes/sites")(ctx); // before console: /v1/knowledge/sites must win over /v1/knowledge/:id
   require("./routes/console")(ctx);
   require("./routes/channels")(ctx);

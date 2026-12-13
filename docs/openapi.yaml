@@ -18,6 +18,7 @@ tags:
   - name: Developers
   - name: Audit
   - name: Connections
+  - name: Tools
   - name: Conversations
   - name: Review
   - name: Tickets
@@ -1507,6 +1508,367 @@ paths:
                       $ref: "#/components/schemas/Delivery"
                 required:
                   - data
+        "401":
+          description: No or invalid credential
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: Role or scope not allowed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /v1/tools:
+    get:
+      tags:
+        - Tools
+      summary: "Diagnostic tool registry for this workspace: connected products and their tools (default off)"
+      operationId: get_v1_tools
+      security:
+        - sessionAuth: []
+      x-min-role: admin
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  products:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/ToolProduct"
+                  tools:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/ToolView"
+                required:
+                  - products
+                  - tools
+        "401":
+          description: No or invalid credential
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: Role or scope not allowed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /v1/tools/products:
+    post:
+      tags:
+        - Tools
+      summary: "Connect a product: fetch and lint its manifest, store its tools disabled. A manifest with any lint error stores nothing"
+      operationId: post_v1_tools_products
+      security:
+        - sessionAuth: []
+      x-min-role: admin
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                product:
+                  type: string
+                baseUrl:
+                  type: string
+                credential:
+                  type: string
+              required:
+                - product
+                - baseUrl
+                - credential
+      responses:
+        "201":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  tools:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/ToolView"
+                  key:
+                    $ref: "#/components/schemas/ToolKey"
+                required:
+                  - tools
+        "401":
+          description: No or invalid credential
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: Role or scope not allowed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /v1/tools/products/{product}/refresh:
+    post:
+      tags:
+        - Tools
+      summary: Re-fetch the manifest. A tool whose manifest changed becomes needs_reapproval and stops running
+      operationId: post_v1_tools_products__product_refresh
+      parameters:
+        - name: product
+          in: path
+          required: true
+          schema:
+            type: string
+      security:
+        - sessionAuth: []
+      x-min-role: admin
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  tools:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/ToolView"
+                required:
+                  - tools
+        "401":
+          description: No or invalid credential
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: Role or scope not allowed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /v1/tools/{name}:
+    put:
+      tags:
+        - Tools
+      summary: Enable or disable a tool (enabling needs approveHash equal to the current manifestHash), or raise its tier
+      operationId: put_v1_tools__name
+      parameters:
+        - name: name
+          in: path
+          required: true
+          schema:
+            type: string
+      security:
+        - sessionAuth: []
+      x-min-role: admin
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                enabled:
+                  type: boolean
+                approveHash:
+                  type: string
+                tierFloor:
+                  type: string
+                  enum:
+                    - S0
+                    - S1
+                    - S2
+              required: []
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ToolView"
+        "401":
+          description: No or invalid credential
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: Role or scope not allowed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /v1/tools/keys:
+    get:
+      tags:
+        - Tools
+      summary: Signing keys for tool assertions (public halves only)
+      operationId: get_v1_tools_keys
+      security:
+        - sessionAuth: []
+      x-min-role: admin
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/ToolKey"
+                required:
+                  - data
+        "401":
+          description: No or invalid credential
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: Role or scope not allowed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+    post:
+      tags:
+        - Tools
+      summary: Create a pending signing key (rotation step 1). Register its public key with the product, then activate it
+      operationId: post_v1_tools_keys
+      security:
+        - sessionAuth: []
+      x-min-role: admin
+      responses:
+        "201":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ToolKey"
+        "401":
+          description: No or invalid credential
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: Role or scope not allowed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /v1/tools/keys/{kid}/activate:
+    post:
+      tags:
+        - Tools
+      summary: Start signing with a pending key; the previous key keeps verifying for 24 hours
+      operationId: post_v1_tools_keys__kid_activate
+      parameters:
+        - name: kid
+          in: path
+          required: true
+          schema:
+            type: string
+      security:
+        - sessionAuth: []
+      x-min-role: admin
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ToolKey"
+        "401":
+          description: No or invalid credential
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: Role or scope not allowed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /v1/tools/keys/{kid}:
+    delete:
+      tags:
+        - Tools
+      summary: "Remove a key at once (suspected compromise): tool calls fail closed until a new key is active"
+      operationId: delete_v1_tools_keys__kid
+      parameters:
+        - name: kid
+          in: path
+          required: true
+          schema:
+            type: string
+      security:
+        - sessionAuth: []
+      x-min-role: admin
+      responses:
+        "204":
+          description: No content
         "401":
           description: No or invalid credential
           content:
@@ -6186,6 +6548,117 @@ components:
         - ok
         - sampleCount
         - issues
+    ToolView:
+      type: object
+      properties:
+        name:
+          type: string
+        product:
+          type: string
+        family:
+          type: string
+        description:
+          type: string
+        when_not_to_use:
+          type: string
+        tier:
+          type: string
+          enum:
+            - S0
+            - S1
+            - S2
+        declaredTier:
+          type: string
+          enum:
+            - S0
+            - S1
+            - S2
+        tierFloor:
+          oneOf:
+            - type: "null"
+            - type: string
+              enum:
+                - S0
+                - S1
+                - S2
+        tags:
+          type: array
+          items:
+            type: string
+        inputSchema:
+          type: object
+          additionalProperties: true
+        limits:
+          type: object
+          additionalProperties: true
+        state:
+          type: string
+          enum:
+            - disabled
+            - enabled
+            - needs_reapproval
+        manifestHash:
+          type: string
+        approvedHash:
+          type:
+            - string
+            - "null"
+        changed:
+          type: boolean
+      required:
+        - name
+        - product
+        - family
+        - description
+        - when_not_to_use
+        - tier
+        - declaredTier
+        - tierFloor
+        - tags
+        - inputSchema
+        - limits
+        - state
+        - manifestHash
+        - approvedHash
+        - changed
+    ToolProduct:
+      type: object
+      properties:
+        product:
+          type: string
+        baseUrl:
+          type: string
+        createdAt:
+          type: string
+      required:
+        - product
+        - baseUrl
+        - createdAt
+    ToolKey:
+      type: object
+      properties:
+        kid:
+          type: string
+        publicKeyPem:
+          type: string
+        status:
+          type: string
+          enum:
+            - pending
+            - active
+            - retiring
+        createdAt:
+          type: string
+        retireAt:
+          type:
+            - string
+            - "null"
+      required:
+        - kid
+        - publicKeyPem
+        - status
+        - createdAt
+        - retireAt
     Webhook:
       type: object
       properties:
