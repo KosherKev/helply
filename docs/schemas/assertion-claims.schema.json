@@ -5,21 +5,125 @@
   "description": "Payload of the EdDSA JWT sent in X-Helply-Assertion. The JWT header carries alg=EdDSA and kid. Timestamps are integer seconds since the epoch.",
   "type": "object",
   "additionalProperties": false,
-  "required": ["iss", "aud", "sub", "subject_type", "role", "ws", "conv", "tool", "args_sha256", "tier_ok", "session_iat", "iat", "exp", "jti"],
+  "required": [
+    "iss",
+    "aud",
+    "sub",
+    "subject_type",
+    "role",
+    "ws",
+    "conv",
+    "tool",
+    "args_sha256",
+    "tier_ok",
+    "session_iat",
+    "iat",
+    "exp",
+    "jti"
+  ],
   "properties": {
-    "iss": { "const": "helply" },
-    "aud": { "type": "string", "pattern": "^[a-z][a-z0-9_-]{1,31}$", "description": "Product id, as in the manifest." },
-    "sub": { "type": "string", "minLength": 1, "maxLength": 128, "description": "Verified customer id from the verified token. Never from a message." },
-    "subject_type": { "type": "string", "pattern": "^[a-z][a-z0-9_]{1,31}$", "description": "Which login table or principal kind sub belongs to, for example user, student, driver, customer_user, parent." },
-    "role": { "type": "string", "pattern": "^[a-z][a-z0-9_]{1,31}$", "description": "Verified role from the token." },
-    "ws": { "type": "string", "minLength": 1, "maxLength": 64, "description": "Helply workspace id." },
-    "conv": { "type": "string", "minLength": 1, "maxLength": 64, "description": "Conversation id." },
-    "tool": { "type": "string", "pattern": "^[a-z][a-z0-9_]*\\.[a-z][a-z0-9_]*$", "description": "Fully qualified tool name, for example texify.get_recent_sends." },
-    "args_sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$", "description": "SHA-256 hex of the RFC 8785 canonical JSON of the request args." },
-    "tier_ok": { "enum": ["S0", "S1", "S2", "S3"], "description": "Highest tier this call may touch. The product refuses a tool whose tier is above it." },
-    "session_iat": { "type": "integer", "minimum": 0, "description": "iat of the verified customer token. S2 requires now - session_iat <= 1800 seconds." },
-    "iat": { "type": "integer", "minimum": 0 },
-    "exp": { "type": "integer", "minimum": 0, "description": "At most 60 seconds after iat." },
-    "jti": { "type": "string", "minLength": 16, "maxLength": 64, "description": "Single use. The product rejects a repeat." }
-  }
+    "iss": {
+      "const": "helply"
+    },
+    "aud": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_-]{1,31}$",
+      "description": "Product id, as in the manifest."
+    },
+    "sub": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "description": "Verified customer id from the verified token. Never from a message."
+    },
+    "subject_type": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_]{1,31}$",
+      "description": "Which login table or principal kind sub belongs to, for example user, student, driver, customer_user, parent. The value anonymous is reserved for S0 calls: sub and role must then be anonymous and tier_ok S0."
+    },
+    "role": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_]{1,31}$",
+      "description": "Verified role from the token."
+    },
+    "ws": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64,
+      "description": "Helply workspace id."
+    },
+    "conv": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64,
+      "description": "Conversation id."
+    },
+    "tool": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_]*\\.[a-z][a-z0-9_]*$",
+      "description": "Fully qualified tool name, for example texify.get_recent_sends."
+    },
+    "args_sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$",
+      "description": "SHA-256 hex of the RFC 8785 canonical JSON of the request args."
+    },
+    "tier_ok": {
+      "enum": [
+        "S0",
+        "S1",
+        "S2",
+        "S3"
+      ],
+      "description": "Highest tier this call may touch. The product refuses a tool whose tier is above it."
+    },
+    "session_iat": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "iat of the verified customer token. S2 requires now - session_iat <= 1800 seconds."
+    },
+    "iat": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "Product accepts up to 5 seconds of future skew."
+    },
+    "exp": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "At most 60 seconds after iat. Strict: no grace after exp."
+    },
+    "jti": {
+      "type": "string",
+      "minLength": 16,
+      "maxLength": 64,
+      "description": "Single use. The product rejects a repeat."
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "subject_type": {
+            "const": "anonymous"
+          }
+        },
+        "required": [
+          "subject_type"
+        ]
+      },
+      "then": {
+        "properties": {
+          "sub": {
+            "const": "anonymous"
+          },
+          "role": {
+            "const": "anonymous"
+          },
+          "tier_ok": {
+            "const": "S0"
+          }
+        }
+      }
+    }
+  ]
 }
