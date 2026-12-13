@@ -77,8 +77,12 @@ const verifyAssertion = (jwt, publicKeyPem) => {
   return ok ? { header, claims: JSON.parse(Buffer.from(b, "base64url").toString("utf8")) } : null;
 };
 
-/** owner_ref = "h1." + base64url(SHA-256("helply-owner-v1" 0x00 ws 0x00 subject_type 0x00 id)) */
-const ownerRef = ({ ws, subjectType, id }) =>
-  `h1.${crypto.createHash("sha256").update(Buffer.concat([Buffer.from("helply-owner-v1"), Buffer.from([0]), Buffer.from(ws), Buffer.from([0]), Buffer.from(subjectType), Buffer.from([0]), Buffer.from(id)])).digest("base64url")}`;
+/** owner_ref = "h1." + base64url(SHA-256("helply-owner-v1" 0x00 ws 0x00 subject_type 0x00 id)). Every part must be a non-empty string without NUL (contract section 6). */
+const ownerRef = ({ ws, subjectType, id }) => {
+  const parts = [ws, subjectType, id];
+  for (const v of parts) if (typeof v !== "string" || v === "" || v.includes("\u0000")) throw new Error("owner_ref parts must be non-empty strings without NUL");
+  const buf = Buffer.concat([Buffer.from("helply-owner-v1"), ...parts.flatMap((v) => [Buffer.from([0]), Buffer.from(v, "utf8")])]);
+  return `h1.${crypto.createHash("sha256").update(buf).digest("base64url")}`;
+};
 
 module.exports = { createKeyring, verifyAssertion, ownerRef, RETIRE_MS };

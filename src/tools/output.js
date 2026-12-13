@@ -8,19 +8,21 @@ const { sha256Hex } = require("./jcs");
 const { redact } = require("../logs/redact");
 
 const ENUMS = {
-  status: ["queued", "accepted_not_confirmed", "delivered", "failed", "partial", "expired", "cancelled"],
+  status: ["queued", "accepted_not_confirmed", "delivered", "failed", "partial", "expired", "cancelled", "unknown"],
   failure_class: ["insufficient_credits", "provider_balance", "provider_refused", "provider_unavailable", "delivery_failed", "expired", "sender_not_approved", "invalid_recipient", "abandoned_midsend", "suppressed", "bounced", "no_device_token", "skipped_by_preference", "gave_up_after_retries", "not_completed_by_payer", "amount_mismatch", "duplicate", "reversed_by_network", "awaiting_review", "unknown"],
-  source: ["api", "dashboard", "scheduled"],
-  status_class: ["approved", "waiting_provider", "rejected", "not_found"],
-  account_state: ["active", "pending_approval", "restricted", "locked_temporarily", "deactivated"],
-  sms_sending: ["normal", "delayed", "held"],
-  kind: ["none", "sending_held", "sending_delayed", "elevated_failures", "international_affected"],
-  state: ["pending", "sent", "failed", "abandoned", "processing", "succeeded", "held_for_review", "refunded", "reversed", "placed", "in_progress", "awaiting_party", "completed", "cancelled"],
-  entry_type: ["topup", "debit", "hold", "release", "charge", "refund", "adjustment", "reversal"],
-  awaiting: ["customer", "staff", "provider", "system"],
+  source: ["api", "dashboard", "scheduled", "unknown"],
+  status_class: ["approved", "waiting_provider", "rejected", "not_found", "unknown"],
+  account_state: ["active", "pending_approval", "restricted", "locked_temporarily", "deactivated", "unknown"],
+  sms_sending: ["normal", "delayed", "held", "unknown"],
+  kind: ["none", "sending_held", "sending_delayed", "elevated_failures", "international_affected", "unknown"],
+  state: ["pending", "sent", "failed", "abandoned", "processing", "succeeded", "held_for_review", "refunded", "reversed", "placed", "in_progress", "awaiting_party", "completed", "cancelled", "unknown"],
+  entry_type: ["topup", "debit", "hold", "release", "charge", "refund", "adjustment", "reversal", "unknown"],
+  resolution_status: ["none", "pending", "queued", "completed", "declined", "unknown"],
+  awaiting: ["customer", "staff", "provider", "system", "unknown"],
 };
 // Free-text provider fields never pass, even if a product lists them in its outputSchema.
 const FORBIDDEN_FACTS = new Set(["errormessage", "reviewnote", "providerresponse", "last_error", "lasterror", "gatewayresponse", "error_message", "review_note", "provider_response", "gateway_response"]);
+const COUNT_FACTS = new Set(["recipient_count", "delivered_count", "failed_count", "accepted_count", "queued_count", "expired_count"]);
 const OWNER_REF = /^h1\.[A-Za-z0-9_-]{43}$/;
 const STATUSES = ["found", "none_found", "partial", "error"];
 
@@ -55,6 +57,7 @@ const cleanFacts = (facts, schema, field = "facts") => {
     if (FORBIDDEN_FACTS.has(k.toLowerCase())) continue;
     if (allow && !allow.has(k)) continue; // unknown fields are dropped, not passed on
     if (!(isScalar(v) || (Array.isArray(v) && v.length <= 10 && v.every(isScalar)))) return `${field}.${k} has a value the contract does not allow`;
+    if (COUNT_FACTS.has(k) && !(Number.isInteger(v) && v >= 0)) return `${field}.${k} must be a non-negative integer`;
     if (ENUMS[k] && !ENUMS[k].includes(v)) return `${field}.${k} is outside its closed enum`;
     out[k] = v;
   }
@@ -90,10 +93,12 @@ const processResponse = (res, ctx) => {
   for (const row of doc.evidence) {
     if (!row || typeof row !== "object" || typeof row.id !== "string" || !/^[A-Za-z0-9_-]{1,64}$/.test(row.id) || typeof row.kind !== "string" || !/^[a-z][a-z0-9_]{1,31}$/.test(row.kind) || typeof row.observed_at !== "string" || Number.isNaN(Date.parse(row.observed_at))) return { ok: false, reason: "schema_mismatch" };
     for (const k of ["age_minutes", "expected_delay_minutes"]) if (row[k] !== undefined && row[k] !== null && !(Number.isInteger(row[k]) && row[k] >= 0)) return { ok: false, reason: "schema_mismatch" };
-    // Tier S0 carries no customer data, so it has no owner to compare; S1 and above must match the owner Helply signed for.
-    if (tier !== "S0") {
-      if (typeof row.owner_ref !== "string" || !OWNER_REF.test(row.owner_ref) || row.owner_ref !== expectedOwnerRef) { dropped += 1; continue; }
+    // S0 evidence carries the fixed platform owner_ref and nobody owns it: well-formed is checked, equality is not. S1 and above must match the principal Helply signed for.
+    if (typeof row.owner_ref !== "string" || !OWNER_REF.test(row.owner_ref)) {
+      if (tier === "S0") return { ok: false, reason: "schema_mismatch" };
+      dropped += 1; continue;
     }
+    if (tier !== "S0" && row.owner_ref !== expectedOwnerRef) { dropped += 1; continue; }
     const f = cleanFacts(row.facts, tool.outputSchema);
     if (typeof f === "string") return { ok: false, reason: "schema_mismatch", detail: f };
     const id = eventId({ conv, tool: tool.name, productId: row.id });

@@ -218,17 +218,65 @@ test("assertion: signed with the workspace key, identity from the token only, ar
   } finally { await s.close(); }
 });
 
-test("assertion: S0 calls never carry the customer", async () => {
+test("assertion: every S0 call is anonymous, verified customers included, and S0 rows are not re-checked", async () => {
   const s = await ready();
   try {
-    s.fake.state.handler = () => ({ ok: true, status: "found", evidence: [row("p1", "h1." + "A".repeat(43), { sms_sending: "normal", kind: "none" })], coverage: coverage(1) });
+    const platform = ownerRef({ ws: WS, subjectType: "platform", id: "platform" });
+    s.fake.state.handler = () => ({ ok: true, status: "found", evidence: [row("p1", platform, { sms_sending: "normal", kind: "none" })], coverage: coverage(1) });
     const [r] = await s.run([{ tool: "texify.get_platform_status", args: {} }], { identity: identityFor(s.clock) });
-    assert.equal(r.status, "found");
-    assert.equal(s.fake.calls[0].claims.sub, "visitor");
-    assert.equal(s.fake.calls[0].claims.subject_type, "visitor");
-    assert.equal(s.fake.calls[0].claims.tier_ok, "S0");
+    assert.equal(r.status, "found", "the platform row survives: S0 has no owner re-check");
+    assert.equal(r.evidence.length, 1);
+    const c = s.fake.calls[0].claims;
+    assert.deepEqual([c.sub, c.subject_type, c.role, c.tier_ok], ["anonymous", "anonymous", "anonymous", "S0"]);
+    assert.notEqual(c.sub, "u_12345", "a verified customer id never rides on an S0 call");
     const [r2] = await s.run([{ tool: "texify.get_platform_status", args: {} }], { identity: null, conv: "c_anon" });
     assert.equal(r2.status, "found", "an unverified visitor may call S0");
+    assert.equal(s.fake.calls[1].claims.sub, "anonymous");
+    // a customer-owned ref on an S0 row is not compared (nothing to compare against), but a malformed one fails the call
+    s.fake.state.handler = () => ({ ok: true, status: "found", evidence: [row("p1", "not-an-owner-ref", { sms_sending: "normal" })], coverage: coverage(1) });
+    s.clock.advance(61_000);
+    const [bad] = await s.run([{ tool: "texify.get_platform_status", args: {} }], { identity: null, conv: "c_anon2" });
+    assert.equal(bad.status, "error");
+    assert.equal(bad.refusal, "schema_mismatch");
+  } finally { await s.close(); }
+});
+
+test("a customer token claiming subject_type anonymous cannot call S1 or S2", async () => {
+  const s = await ready();
+  try {
+    const id = identityFor(s.clock, { subject_type: "anonymous", role: "anonymous" });
+    const [r] = await s.run([{ tool: "texify.get_recent_sends", args: { window_hours: 24 } }], { identity: id });
+    assert.equal(r.refusal, "step_up_required");
+    assert.equal(r.detail.reason, "missing_subject_type_or_role");
+    assert.equal(s.fake.calls.length, 0, "nothing was fetched");
+  } finally { await s.close(); }
+});
+
+test("owner_ref: pinned vectors, and an empty or NUL part is an error", () => {
+  assert.equal(ownerRef({ ws: "ws_demo", subjectType: "user", id: "u_12345" }), "h1.WW2rTw82fLddutyGozjmyeZlYacyTJtGPYz_8oJUzW8");
+  assert.equal(ownerRef({ ws: "ws_demo", subjectType: "platform", id: "platform" }), "h1.ODTAJ9cgdKftlrTuo0saBlWqWeilyQWbU3yWmN1zqMs");
+  for (const bad of [{ ws: "", subjectType: "user", id: "x" }, { ws: "w", subjectType: "", id: "x" }, { ws: "w", subjectType: "user", id: "" }, { ws: "a\u0000b", subjectType: "c", id: "d" }, { ws: "a", subjectType: "b\u0000c", id: "d" }, { ws: "a", subjectType: "b", id: undefined }]) {
+    assert.throws(() => ownerRef(bad), /owner_ref parts/);
+  }
+});
+
+test("output v1.0.1: unknown enum members, count facts and resolution_status", async () => {
+  const s = await ready();
+  try {
+    const owner = (c) => s.fake.ownerFor(c);
+    const facts = { status: "unknown", source: "unknown", resolution_status: "queued", delivered_count: 2, failed_count: 1, accepted_count: 0, queued_count: 0, expired_count: 0, recipient_count: 3 };
+    s.fake.state.handler = (c) => ({ ok: true, status: "found", evidence: [row("m1", owner(c), facts)], coverage: coverage(1) });
+    const [ok] = await s.run([{ tool: "texify.get_recent_sends", args: { window_hours: 24 } }], { identity: identityFor(s.clock) });
+    assert.equal(ok.status, "found");
+    assert.equal(ok.evidence[0].facts.status, "unknown");
+    assert.equal(ok.evidence[0].facts.resolution_status, "queued");
+    for (const [k, v] of [["resolution_status", "refunded"], ["resolution_status", "free text"], ["delivered_count", -1], ["failed_count", "3"], ["source", "web"]]) {
+      s.clock.advance(61_000);
+      s.fake.state.handler = (c) => ({ ok: true, status: "found", evidence: [row("m1", owner(c), { [k]: v })], coverage: coverage(1) });
+      const [bad] = await s.run([{ tool: "texify.get_recent_sends", args: { window_hours: 24 } }], { identity: identityFor(s.clock), conv: `c_${k}_${String(v).length}` });
+      assert.equal(bad.status, "error", `${k}=${v} must be refused`);
+      assert.equal(bad.refusal, "schema_mismatch");
+    }
   } finally { await s.close(); }
 });
 

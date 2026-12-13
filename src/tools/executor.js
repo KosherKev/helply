@@ -45,7 +45,7 @@ const createExecutor = ({ driver, registry, keyring, fetchImpl = fetch, now = ()
   /** What the verified token allows. No complete identity means no customer data at all. */
   const principalOf = (identity) => {
     const c = identity && identity.ok ? identity.claims : null;
-    if (!c || !c.userId || !c.subjectType || !c.role || !Number.isInteger(c.iat)) return null;
+    if (!c || !c.userId || !c.subjectType || !c.role || c.subjectType === "anonymous" || c.role === "anonymous" || !Number.isInteger(c.iat)) return null; // "anonymous" is reserved for S0 (contract section 5)
     return c;
   };
 
@@ -76,11 +76,11 @@ const createExecutor = ({ driver, registry, keyring, fetchImpl = fetch, now = ()
     const key = await keyring.signingKey(ws);
     if (!key) return done(refused("no_signing_key"), b2);
 
-    // S0 never carries the customer: the visitor principal is signed instead.
+    // S0 never carries the customer: every S0 call, verified or not, is signed with the anonymous principal (contract section 5).
     const subject = tier === "S0" || !principal
-      ? { sub: "visitor", subjectType: "visitor", role: "visitor", sessionIat: Math.floor(now() / 1000) }
+      ? { sub: "anonymous", subjectType: "anonymous", role: "anonymous", sessionIat: Math.floor(now() / 1000) }
       : { sub: principal.userId, subjectType: principal.subjectType, role: principal.role, sessionIat: principal.iat };
-    const expectedOwnerRef = ownerRef({ ws, subjectType: subject.subjectType, id: subject.sub });
+    const expectedOwnerRef = tier === "S0" ? null : ownerRef({ ws, subjectType: subject.subjectType, id: subject.sub });
     const argsSha = argsSha256(cleanArgs);
     const started = now();
 
