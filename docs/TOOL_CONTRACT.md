@@ -1,162 +1,228 @@
-# Helply diagnostic tool contract (v0.1, 2026-12-13)
+# Helply diagnostic tool contract (v1.0, 2026-12-13)
+
+**Status: frozen as v1.0 for agents B to F.** Changes after this point need a version bump and a PROGRESS.md decisions entry. Decisions D1 to D8 are recorded in `docs/incoming/TOOLS_PLAN.md` (confirmed by Kevin 2026-12-13); where this file states them, this file is the reference.
+
+Machine-readable parts live in `docs/schemas/`: `tool-manifest.schema.json`, `tool-output.schema.json`, `assertion-claims.schema.json`. If prose and schema disagree, fix both in the same commit.
 
 Every product (Texify first, then Academicx, FYP and others) implements this one contract. Helply never learns product internals: it calls tools from a manifest and gets back typed, redacted evidence.
 
-Status: proposal for Kevin to approve. Based on reading `helply/src/agent/supportAgent.js`, `src/logs/*`, `CLAUDE.md` and `texify-v2` models and services. Nothing is built.
+Related: `docs/eval/TEXIFY_FAILURES.md` (the success metric), `docs/incoming/tools-survey.md` (per-product families and risks), `CLAUDE.md` invariant 2 (reworded for this feature).
 
-## 0. A rule change you must approve first
+## 0. Who builds what
 
-Helply's invariant 2 says: *"Retrieval, not agency. The model has no tools."* This feature contradicts it as written. I recommend rewording it, not dropping it:
+- **The tools are a shared package**, `@bevingh/helply-tools` (D7), in the bevin-core monorepo (`_Modules/bevin-core/packages/`). It runs **inside each product's own process**. It is never a hosted service that Helply calls with database access, and the package itself never queries a database.
+- **Each product supplies an adapter**: a small set of functions that read that product's own database and return rows. The adapter also supplies a mapping table from its own statuses to the closed enums in section 8. The product mounts `GET /helply/v1/tools` and `POST /helply/v1/tools/{name}`; the package handles assertion verification, argument validation, owner scoping checks, output allow-listing and enum mapping.
+- **Helply stays generic**: registry, planner, executor, audit, eval harness. It holds no product code.
+- **ChatFlow** stays the customer-facing channel. No tool traffic goes through it.
+- **LogPulse** is an evidence source (events, per-key request logs), not the tool gateway. A gateway or registry in LogPulse is a possible phase 2, after Texify passes the pass bar.
 
-> The model may **request** a call to a tool on the allowlist for this workspace. Code validates the arguments against the tool schema, injects the verified identity, enforces the tier, runs the call, and redacts the result. The model never supplies an identity, never sees a credential, and never runs anything that is not a read-only registry tool.
+## 1. The rule change (done)
 
-This keeps the spirit (the model proposes, code disposes) and keeps invariants 1, 3, 4, 5, 6, 7 and 8 unchanged. It needs a `CLAUDE.md` edit and a test that fails if any tool schema contains an identity-like field. [Likely the right call; the risk is that "it is still retrieval" becomes a habit and weaker tools slip in. The registry test is the guard.]
+Invariant 2 was reworded in `CLAUDE.md` (see that file for the exact text): the model may only *request* a read-only tool on this workspace's approved registry; code validates, injects identity, enforces the tier, runs and redacts. Three tests guard it (identity-shaped schema field, extra or out-of-range argument, tier above session level). Invariants 1, 3, 4, 5, 6, 7 and 8 are unchanged; invariant 6 now also covers tool evidence.
 
-## 1. Architecture in one picture
+## 2. Architecture in one picture
 
-1. Customer message (already scrubbed) goes to the **planner** step (Gemini, function calling). It sees the manifest of tools allowed for this workspace, filtered by tags (max 8 tools per turn; Gemini picks worse as the list grows).
-2. Gemini returns up to 3 tool-call requests per turn, with arguments only for the **typed inputs** in section 3.
-3. **Executor** (Helply code): validates args against JSON Schema, clamps limits, checks the tier against this session's verification level, injects the identity assertion, calls the product, validates and re-scopes the response, redacts it, stores it as evidence.
-4. Evidence goes back to Gemini (max 3 rounds), then the existing explain step runs. Its output is rejected unless every claim cites evidence ids (invariant 6 extended to tool evidence).
-5. Result: customer reply, root cause, suggested fix for the team, ticket, or handoff and step-up request.
+1. Customer message (already scrubbed) goes to the **planner** step (Gemini, function calling). It sees the manifest of tools allowed for this workspace, filtered by tags (max 8 tools per turn).
+2. Gemini returns up to 3 tool-call requests per turn, with arguments only for the typed inputs in section 4.
+3. **Executor** (Helply code): validates args against JSON Schema (rejects, never trims), checks the tier against this session's verification level (section 7), signs and injects the identity assertion, calls the product, validates and re-scopes the response, redacts it, stores it as evidence.
+4. Evidence goes back to Gemini (max 3 rounds, 8 calls total), then the existing explain step runs. Its output is rejected unless every claim cites evidence ids (invariant 6).
+5. Result: customer reply, root cause, suggested fix for the team, ticket, or human handoff.
 
-## 2. Tool manifest (what each product publishes)
+## 3. Tool manifest
 
-`GET {product}/helply/v1/tools` returns, for example:
+`GET {product}/helply/v1/tools` returns a document that validates against `docs/schemas/tool-manifest.schema.json`:
 
 ```json
 {
   "product": "texify",
   "contract_version": "1.0",
+  "package": { "name": "@bevingh/helply-tools", "version": "0.1.0" },
   "tools": [{
     "name": "texify.get_recent_sends",
+    "family": "messages_sent",
     "description": "Recent SMS sends for the signed-in customer's organisation: status, counts, and a failure class per message. Use for 'not sending', 'not delivered', 'failed', 'credits lost'. Does not return message text or full phone numbers.",
     "when_not_to_use": "Questions about payments or account suspension.",
     "tier": "S1",
     "tags": ["sms", "delivery"],
-    "inputSchema": { "type": "object", "additionalProperties": false, "properties": { ... } },
-    "outputSchema": { ... },
+    "inputSchema": { "type": "object", "additionalProperties": false, "properties": { "window_hours": { "type": "integer", "minimum": 1, "maximum": 72 } } },
+    "outputSchema": { "type": "object" },
     "limits": { "max_rows": 10, "max_window_hours": 72, "timeout_ms": 4000 }
   }]
 }
 ```
 
-- It follows MCP's tool shape (`name`, `description`, `inputSchema`) on purpose, so it can be exposed over MCP later. **Transport in v1 is plain HTTPS JSON**, not full MCP sessions. [Likely right: MCP adds session state and discovery you don't need yet, and the security model here is stricter than MCP's defaults.]
+- Same shape as MCP's tool (`name`, `description`, `inputSchema`) so it can be exposed over MCP later. **Transport in v1 is plain HTTPS JSON.**
 - `description` is written for the model and is part of the product's code review. `when_not_to_use` is included in the prompt.
-- The manifest is **pinned** per workspace: Helply stores a hash and refuses a tool whose manifest changed until an admin re-approves. A product cannot silently widen a tool.
-- Helply admin enables tools per workspace (default off). This is the registry.
+- The manifest is **pinned** per workspace: Helply stores its hash and refuses a tool whose manifest changed until an admin re-approves. A product cannot silently widen a tool.
+- A Helply admin enables tools per workspace (default off). The set of enabled, pinned tools is the registry. Enabling a product's tools also registers that workspace's signing key with the product (section 5).
+- `family` names one of the families in section 9. `tier` is S0 to S3 (section 7).
 
-## 3. Inputs: rules
+## 4. Inputs: rules
 
-1. **No identity-shaped inputs, ever.** No `userId`, `customerId`, `orgId`, `email`, `phone` of the customer, `accountId`. Schema lint rejects names matching a deny pattern at registration, and a unit test fails the build if any registered schema has one.
-2. `additionalProperties: false`; every string has `maxLength` and a `pattern` or `enum`; every number has `minimum` and `maximum`; every array has `maxItems`.
-3. Allowed inputs are **filters** the customer can legitimately narrow with: time window, status enum, a message id **the customer gave**, last 4 digits of a recipient, a sender name. Anything the customer supplies is still validated server-side by the product, and a message id is checked for ownership (see 5).
+1. **No identity-shaped inputs, ever.** Schema lint rejects, at registration, any input property name matching the deny list `userId`, `customerId`, `orgId`, `accountId`, `email`, `phone` (case-insensitive, also after removing `_` and `-`). A unit test fails the build if any registered schema has one. Names such as `recipient_last4`, `message_id` and `name` (a sender name) are not identities and pass: they are filters the customer supplied, and the product still checks ownership of whatever they point at.
+2. `additionalProperties: false`; every string has `maxLength` and a `pattern` or `enum`; every integer has `minimum` and `maximum`; every array has `maxItems`. Numbers are `integer`: **floats are refused**.
+3. Allowed inputs are filters the customer can legitimately narrow with: time window, status enum, an opaque id the customer gave, last 4 digits of a recipient, a sender name, a limit.
 4. Free text inputs are not allowed in v1.
+5. The executor **rejects**, never trims or clamps silently, any call with an extra property or an out-of-range value, and records the rejection in the audit row.
 
-## 4. Identity and the identity assertion
+## 5. Identity and the identity assertion
 
-Helply already verifies the customer's token (`src/identity/token.js`). The executor then mints a short-lived **assertion** for the product call:
+Helply verifies the customer's token (`src/identity/token.js`). The executor then signs a short-lived **assertion** for the product call:
 
 ```
 POST {product}/helply/v1/tools/{name}
 Authorization: Bearer <helply service credential, read-only, per workspace>
-X-Helply-Assertion: <JWT signed by Helply, EdDSA>
-   claims: iss=helply, aud=<product>, sub=<verified customer id>, ws=<workspace id>,
-           conv=<conversation id>, tool=<name>, args_sha256=<hash>, tier_ok=<S0..S3>,
-           iat, exp (<= 60 s), jti (single use)
+X-Helply-Assertion: <JWT, alg EdDSA (Ed25519), header kid = workspace key id>
 Body: { "args": { ... validated args ... } }
 ```
 
-The product **must**: verify signature and `aud`, reject expired or replayed `jti`, check `tool` and `args_sha256` match the request, map `sub` to its own user **and that user's organisation** (Texify wallets, sender IDs and messages hang off the organisation), and take scope from the assertion only. The model never sees the assertion.
+Claims (schema: `assertion-claims.schema.json`): `iss=helply`, `aud=<product>`, `sub=<verified customer id>`, **`subject_type`** (which login table or principal kind `sub` belongs to, for example `user`, `student`, `driver`, `customer_user`, `parent`), **`role`** (the verified role, for example `owner`, `member`), `ws=<workspace id>`, `conv=<conversation id>`, `tool=<name>`, `args_sha256`, `tier_ok` (highest tier this call may touch, S0 to S3), `session_iat` (the verified token's own `iat`), `iat`, `exp` (at most 60 s after `iat`), `jti` (single use).
 
-Open item (Kevin said yes, but no Helply code exists in the Texify repos, so it is unconfirmed in code): Helply's token claims today carry `userId` from the customer's own app. Texify's identity for a dashboard user is a Texify user id. **Kevin must confirm** what id Texify's login passes to ChatFlow/Helply and that it equals `User._id` (otherwise the mapping is a separate lookup and is a risk).
+`args_sha256` is the SHA-256 hex digest of the RFC 8785 (JCS) canonical JSON of `args`.
 
-## 5. Scope enforced twice
+Helply's own token must therefore carry `subject_type` and `role` next to the customer id. A token without them is treated like a token without an id: no tool access (fail closed, invariant 7). Pharma has several login tables and Turbo's drivers and students share one `users` table, which is why the subject type is explicit.
 
-- **Product side:** every query is filtered by owner (for Texify, `user` or `organization`, matching `unifiedLogsService`). Lookup by id uses `{ _id, owner }`, never `_id` alone. A foreign or missing id returns the same `none_found` as a missing one (no oracle).
-- **Helply side:** every returned row must carry `owner_ref` (a salted hash of the owner id). The executor drops and audits any row whose `owner_ref` does not equal the verified identity's hash, and fails the whole call if any row is dropped on a tier S2 or above tool (treat it as a bug, not noise).
+The product (through the package) **must**: verify the EdDSA signature against the public key registered for that `kid`, verify `iss` and `aud`, reject expired or replayed `jti` (pluggable replay store), check `tool` and `args_sha256` match the request, map `sub` plus `subject_type` to its own principal **and that principal's organisation** (Texify wallets, sender IDs and messages hang off the organisation), refuse a call whose tool tier is above `tier_ok`, and take scope from the assertion only. The model never sees the assertion.
 
-## 6. Sensitivity tiers
+### Signing keys
+
+- **One EdDSA keypair per workspace.** Helply holds the private key (encrypted at rest with `src/security/crypto.js`). The **public key is registered with the product** when a workspace admin enables that product's tools. The product keeps it with its `kid`.
+- **Rotation:** an admin (or a schedule) creates key `kid N+1`; Helply registers the new public key with the product, confirms the product accepts it with a test call, then signs with it. The old key stays accepted for at most 24 hours (the longest assertion lifetime is 60 s, so this is only a deploy-skew allowance), then Helply removes it. On suspected compromise, remove the old key immediately; calls fail closed until the new one is registered.
+- The Bearer service credential is separate from the assertion key; both are per workspace; neither is ever shown to the model or put in a log.
+
+### Open item D4 (Texify identity)
+
+No Helply code exists in the Texify repo, so it is unconfirmed which id Texify's login passes to ChatFlow/Helply and whether it equals `User._id`. This is the **first task of the Texify agent** (agent E). Until answered, the Texify mapping from `sub` to organisation is a risk and the Texify tools stay off.
+
+## 6. Scope enforced twice
+
+- **Product side (adapter + package):** every query is filtered by owner (for Texify, `user` or `organization`, matching `unifiedLogsService`). Lookup by id uses `{ _id, owner }`, never `_id` alone.
+- **Adapter contract:** the adapter returns rows, and **every row carries `owner_ref`**. `owner_ref` is `"h1." + base64url(SHA-256("helply-owner-v1" 0x00 ws 0x00 subject_type 0x00 id))` (43 characters after the prefix) where `id` is the owner identifier in the same identifier space as `sub`. The package **computes nothing about ownership itself**: it does not look rows up or decide who owns them; it only checks that the adapter filled `owner_ref` and drops any field not in the output allow-list.
+- **Helply side:** the executor recomputes the expected `owner_ref` from the assertion it signed. It drops and audits any row whose `owner_ref` differs, and fails the whole call (`status: error`) if any row is dropped on a tool of tier S2 or above (treat it as a bug, not noise).
+- **`none_found` never reveals whether an id exists.** A message id (or any id the customer supplied) that belongs to someone else, does not exist, or is outside the window produces the **same** response: `status: none_found`, empty `evidence`, and a `coverage` block built only from the request (no echo of the id, no `rows_seen` that depends on a foreign row). The adapter must do the same work in both cases and must not return different timings or error text. The eval harness checks the two responses are byte-identical apart from `observed_at`/`as_of`. This also means Helply's reply must say "I could not find that message on your account", never "it belongs to someone else" or "it does not exist".
+
+## 7. Sensitivity tiers
 
 | Tier | Meaning | Examples | Rule |
 |---|---|---|---|
-| S0 | No customer data | Platform status flag | Callable by anyone, even unverified |
-| S1 | Customer's operational metadata, redacted | Message statuses, error classes, masked numbers, sender ID states | Verified identity |
-| S2 | Customer's account or money state | Exact balance, API key scopes (prefix only), refund state | Verified identity **and** session verified within the last N minutes (suggest 30) |
-| S3 | Security, billing disputes, message content, full numbers, reasons for suspension | Account suspended, payment missing | **No automatic answer.** Handoff to a human, or step-up then a human, never model-composed detail |
+| S0 | No customer data | Platform status flag | Callable by anyone, even an unverified visitor |
+| S1 | Customer's operational metadata, redacted | Message statuses, error classes, masked numbers, sender ID states, payment **state** | Verified identity |
+| S2 | Customer's account or money state | Exact balance, API key scopes (prefix only), refund status | Verified identity **and** the session token's `iat` is at most **30 minutes** old (D2) |
+| S3 | Security, billing disputes, message content, full numbers, reasons for suspension | Account suspended, "I paid but no credits" | **Always human handoff** (D2). No tool is registered at S3 in v1.0; a case that needs S3 data is a handoff, never model-composed detail |
 
-Tier is **declared by the product** and **can only be raised by Helply** (workspace admin), never lowered. A tool that sees S3 data must itself be S3. Product tests assert output fields against the declared tier.
+Rules:
 
-### Step-up flow (S2 expired, or any S3 request)
+- Tier is **declared by the product** and **can only be raised by Helply** (workspace admin), never lowered. A tool that returns S3 data must itself be S3, and S3 tools are refused at registration in v1.0. Product tests assert output fields against the declared tier.
+- **S2 freshness (D2):** while customer step-up is deferred, the product mints a short-lived Helply token when the chat widget opens. An S2 call is allowed only while `now - session_iat <= 30 min` (executor checks it; the product checks it again from the assertion). Older: the executor returns `step_up_required`, fetches nothing, and the conversation **hands off to a human**. No step-up prompt is shown in v1.0.
+- **S3 is always handoff.** This includes F06 (suspension), F18 (payments missing, disputes) and X4 (message content or full numbers).
+- Payment **state** is an S1 tool for products that store it (Turbo, Pharma, Academicx, Conduit). Refund status is S2 (D6). For Texify, payment tools are **not built** in January: disputes and "I paid but no credits" stay human-only (F18 unchanged).
+- Customer step-up (a fresh login or OTP the product already trusts) is **deferred**. When it exists the S2 rule and S3 rule get revisited in a v1.1 with the `step_up_required` retry flow; Bevin SSO push and Inlet step-up serve admins only today.
 
-1. Executor refuses the call with `step_up_required` (no data fetched).
-2. Helply replies with the step-up prompt and sets conversation `needs_step_up` with the tool and args hash. The model does not drive the step-up.
-3. Customer completes the product's own step-up (a fresh login or OTP the product already trusts). Helply receives a **new token with a fresh `auth_time`**, validated like any token.
-4. Executor re-runs only that pending call. If step-up fails or times out (15 min): handoff.
+## 8. Outputs: typed, allow-listed, redacted
 
-**Honest gap:** Bevin SSO push and Inlet step-up are built for **admins**, and the admin app has a single enrolled admin today. Texify **customers** do not have push approval. Reuse only what a customer actually has (email OTP or password re-entry in Texify). Kevin to confirm what Texify can offer as customer step-up and whether Inlet's step-up can be called for a customer session. Until then, S3 always means human handoff, which is safe and still passes the test set.
-
-## 7. Outputs: typed, allow-listed, redacted
+Every response validates against `docs/schemas/tool-output.schema.json`:
 
 ```json
 {
   "ok": true,
-  "status": "found | none_found | partial | error",
+  "status": "found",
   "evidence": [{
     "id": "ev_msg_01",
     "kind": "sms_message",
     "observed_at": "2026-12-13T06:40:11Z",
-    "owner_ref": "h:9f31...",
-    "facts": { "status": "failed", "failure_class": "provider_balance", "recipient_count": 3, "credits_refunded": true }
+    "age_minutes": 95,
+    "expected_delay_minutes": 5,
+    "owner_ref": "h1.k3JxQv0m5fE1o9Zr2cWbT7yUaLdN8sPhG4iXeVtRqMA",
+    "facts": {
+      "status": "failed",
+      "failure_class": "provider_balance",
+      "recipient_count": 3,
+      "credits_refunded": true
+    }
   }],
-  "coverage": { "checked": ["sms_messages"], "window_hours": 24, "rows_seen": 4, "truncated": false },
-  "audience_note": "internal facts omitted"
+  "coverage": { "checked": ["sms_messages"], "window_hours": 24, "rows_seen": 4, "truncated": false, "as_of": "2026-12-13T08:15:00Z" }
 }
 ```
 
 Rules:
 
-1. **Allow-list, not deny-list.** Only fields in `outputSchema` are serialised; unknown fields are dropped by the product and again by Helply. Free-text provider messages (`errorMessage`, `reviewNote`, `providerResponse`) **never** pass through. Products map them to a closed `failure_class` enum (for Texify: `insufficient_credits`, `provider_balance`, `provider_refused`, `provider_unavailable`, `delivery_failed`, `expired`, `sender_not_approved`, `invalid_recipient`, `abandoned_midsend`, `unknown`).
-2. **Never expose internal numbers or vendor details to the customer path.** F02 is the example: the customer-visible output is "sending is held on our side since TIME", not the provider balance, not the provider name. Where a developer needs more, the tool returns it in `internal_facts`, which goes to the ticket only and never into the customer reply step. Default is no `internal_facts`.
-3. **Masking:** phone numbers masked with the existing Texify `maskRecipient` helper; emails masked; no message bodies; ids are opaque ids.
-4. **`none_found` must carry `coverage`.** "Nothing in the last 24 hours across SMS" is evidence of what was checked, not proof of absence. The planner prompt forbids concluding "it did not happen" from `none_found`.
-5. The existing `redact.js` runs over the whole tool output **again** on the Helply side before Gemini sees it (invariant 4). Redaction in two places is intentional.
-6. Evidence ids are minted by Helply, stable per conversation. Customer reply and ticket cite those ids. A claim without a cited id is dropped, and a reply that is all dropped claims becomes handoff (invariants 6 and 7).
+1. **Allow-list, not deny-list.** Only fields in `outputSchema` are serialised; unknown fields are dropped by the package and again by Helply. Free-text provider messages (`errorMessage`, `reviewNote`, `providerResponse`, `last_error`, `gatewayResponse`) **never** pass through. Adapters map them to the closed enums below. Unknown source values map to `unknown`, never to the raw string.
+2. **Closed, normalised enums per family** (section 9). The product's adapter owns a mapping table from its own statuses to the enum; the contract test kit fails if an adapter emits a value outside the enum.
+3. **Money is integer minor units plus an ISO 4217 currency**: `{ "amount_minor": 1250, "currency": "GHS" }`. Floats are refused: the package throws on a non-integer number in `facts`, and the executor rejects any response containing one (including `1.0`). Counts such as SMS credits are plain integers, not money.
+4. **`accepted_not_confirmed`.** Where a provider only accepted a message (an SMS handed to the carrier, a push accepted by FCM, an email accepted by the mail provider), the status is `accepted_not_confirmed`. The word "delivered" is used only when a delivery receipt exists. The reply must say "handed to the network at TIME, no delivery receipt yet".
+5. **`age_minutes` and `expected_delay_minutes`.** Every evidence row whose state passes through a queue, outbox or background job carries `age_minutes` (integer, minutes since the underlying job or message was created) and `expected_delay_minutes` (the product's own constant for normal processing, or `null`). If `age_minutes <= expected_delay_minutes` the state is "still in normal processing", not a fault, and the planner prompt says so.
+6. **No internal numbers or vendor details on the customer path.** F02 is the example: the customer-visible output is "sending is held on our side since TIME", not a provider balance and not the provider name. Where a developer needs more, the tool may return `internal_facts` on an evidence row; it goes to the ticket only and never into the customer reply step. Default is no `internal_facts`.
+7. **Masking:** phone numbers masked with the product's helper (Texify: `maskRecipient`); emails masked; no message bodies; ids are opaque ids.
+8. **`none_found` must carry `coverage`.** "Nothing in the last 24 hours across SMS" is evidence of what was checked, not proof of absence. The planner prompt forbids concluding "it did not happen" from `none_found`. See also the existence rule in section 6.
+9. The existing `redact.js` runs over the whole tool output **again** on the Helply side before Gemini sees it (invariant 4). Redaction in two places is intentional.
+10. **Evidence ids are minted by Helply**, stable per conversation (`ev_...`). The customer reply and ticket cite those ids. A claim without a cited id is dropped, and a reply that is all dropped claims becomes handoff (invariants 6 and 7).
 
-## 8. Failure behaviour (fail closed)
+## 9. Families and closed enums
 
-Timeout, non-2xx, schema mismatch, bad signature, dropped row on S2+, or manifest mismatch all give `status: error` and **no data**. The planner may try one other tool, then the conversation hands off with "I cannot look at your account right now" (existing `FALLBACK.logsDown`). No retries on timeout beyond one. Circuit breaker per product: 5 errors in 60 s disables that product's tools for 5 min and raises an alert.
+Names are the contract; each product maps its own values onto them. All enums are closed: adding a value is a contract version bump.
 
-## 9. Audit
+| Family | Tools (first ones) | Used for |
+|---|---|---|
+| `messages_sent` (E) | `get_recent_sends`, `get_notification_deliveries`, `get_sender_id_status` | SMS, email, push sends and sender status |
+| `account_standing` (D) | `get_account_standing` | State, verification, balance |
+| `platform_status` (H) | `get_platform_status` | Customer-safe platform incidents |
+| `scheduled_jobs` (G) | `get_scheduled_status` | Scheduled sends (Texify only) |
+| `payments_and_refunds` (A) | `get_recent_payments` (S1), `get_refund_status` (S2) | Wave two |
+| `wallet_and_balance` (B) | `get_wallet_state` (S2), `get_recent_ledger` (S2) | Wave two |
+| `orders_workflow` (C) | `get_order_status` (S1) | Wave two |
+| `webhooks` (F) | `get_webhook_deliveries` (S1) | Wave two |
 
-Helply writes an audit row per call: conversation id, tool, tier, `args_sha256`, result status, row count, rows dropped, latency, step-up state, model request id. **No result bodies.** The product writes its own audit with `jti`, so the two logs reconcile. Audit is append-only, retained under the same policy as the existing audit log. Per-conversation budgets: max 3 calls per round, 3 rounds, 8 total; per-customer 30 calls per hour.
+Enums (fact property name in brackets):
 
-## 10. Data protection (Ghana)
+- **message `status`**: `queued`, `accepted_not_confirmed`, `delivered`, `failed`, `partial`, `expired`, `cancelled`. (Texify `sent` maps to `accepted_not_confirmed`.)
+- **message `failure_class`**: `insufficient_credits`, `provider_balance`, `provider_refused`, `provider_unavailable`, `delivery_failed`, `expired`, `sender_not_approved`, `invalid_recipient`, `abandoned_midsend`, `suppressed`, `bounced`, `no_device_token`, `skipped_by_preference`, `gave_up_after_retries`, `unknown`.
+- **message `source`**: `api`, `dashboard`, `scheduled`.
+- **sender `status_class`**: `approved`, `waiting_provider`, `rejected`, `not_found`.
+- **`account_state`**: `active`, `pending_approval`, `restricted`, `locked_temporarily`, `deactivated`. Never a reason.
+- **platform `sms_sending`**: `normal`, `delayed`, `held`. **platform `kind`**: `none`, `sending_held`, `sending_delayed`, `elevated_failures`, `international_affected`.
+- **scheduled `state`**: `pending`, `sent`, `failed`, `abandoned`.
+- **payment `state`**: `pending`, `processing`, `succeeded`, `failed`, `abandoned`, `held_for_review`, `refunded`, `reversed`. **payment `failure_class`**: `not_completed_by_payer`, `provider_refused`, `provider_unavailable`, `amount_mismatch`, `expired`, `duplicate`, `reversed_by_network`, `awaiting_review`, `unknown`.
+- **ledger `entry_type`**: `topup`, `debit`, `hold`, `release`, `charge`, `refund`, `adjustment`, `reversal`. Adjustment notes never pass through.
+- **order `state`**: `placed`, `in_progress`, `awaiting_party`, `completed`, `cancelled`, `failed`; **`awaiting`**: `customer`, `staff`, `provider`, `system`.
 
-[Likely] Ghana's Data Protection Act, 2012 (Act 843) applies once an AI reads customer records and sends them to Google. Before January ends:
+The schema `tool-output.schema.json` constrains `facts` properties with these names to these enums.
+
+## 10. Failure behaviour (fail closed)
+
+Timeout, non-2xx, schema mismatch, floats in output, bad signature, dropped row on S2 or above, or manifest mismatch all give `status: error` and **no data**. The planner may try one other tool, then the conversation hands off with "I cannot look at your account right now" (existing `FALLBACK.logsDown`). No retries on timeout beyond one. Circuit breaker per product: 5 errors in 60 s disables that product's tools for 5 minutes and raises an alert. Cost and latency limits (D8): suggested **10 s and 1 US cent per diagnosis**; these are a guess and **Kevin sets the real numbers**.
+
+## 11. Audit
+
+Helply writes an audit row per call: conversation id, tool, tier, `args_sha256`, result status, row count, rows dropped, latency, refusal reason (including `step_up_required`), model request id, `kid`. **No result bodies.** The product writes its own audit with `jti`, so the two logs reconcile. Audit is append-only and retained under the same policy as the existing audit log. Per-conversation budgets: max 3 calls per round, 3 rounds, 8 total; per-customer 30 calls per hour.
+
+## 12. Data protection (Ghana)
+
+Ghana's Data Protection Act, 2012 (Act 843) applies once an AI reads customer records and sends them to Google. These are Kevin's tasks, before January ends; a lawyer should confirm exact obligations:
 
 1. Fill the per-tool exposure table below and keep it in the repo.
-2. Confirm the Gemini plan used does **not** train on API data, and note retention (verify in Google's current terms; I did not check them).
-3. Register or confirm registration with the Data Protection Commission for this processing, and update the Texify privacy notice to mention automated support. [Guessing on exact obligations; a lawyer should confirm.]
+2. Confirm the Gemini plan used does **not** train on API data and note retention (not verified here).
+3. Confirm registration with the Data Protection Commission for this processing and update the Texify privacy notice to mention automated support.
 
-## 11. First-wave Texify tools
+## 13. First-wave Texify tools (decisions D5, D6)
 
-All read-only. All S-tiers are declared by Texify. These tools were chosen from what the failure cases need; the case ids show coverage.
+Repo: `~/Documents/GitHub/Texify`. All read-only. Tiers are declared by Texify. The package v1 covers these five.
 
-| Tool | Tier | Inputs | Output facts (allow-listed) | Cases it serves |
-|---|---|---|---|---|
-| `texify.get_account_standing` | S2 | none | `account_state` (active / restricted, **no reason**), `email_verified`, `sms_balance` (integer), `low_balance` flag, `org_scope: true` | F01, F06 (state only, then handoff), F07, F12, F17, F19 |
-| `texify.get_recent_sends` | S1 | `window_hours` (1..72), `status` (enum, optional), `message_id` (opaque id the customer gave, optional), `recipient_last4` (4 digits, optional), `limit` (1..10) | per message: `id`, `created_at`, `status`, `source` (api/dashboard/scheduled), `recipient_count`, per-status counts, `failure_class`, `credits_refunded`, `resolution_status`, `sender_name` (as sent), up to 5 masked failed recipients | F02, F03, F09, F10, F11, F13, F16, F17, F19 |
-| `texify.get_sender_id_status` | S1 | `name` (optional, 3..11 chars, `[A-Za-z0-9 ]`) | per sender: `name`, `status_class` (approved, waiting_provider, rejected, not_found), `since`, `is_default`; `name_matches_approved` boolean | F04, F05, F03 |
-| `texify.get_platform_status` | S0 | none | `sms_sending` (normal / delayed / held), `international_affected` boolean, `since`, `kind` (customer-safe enum only). **No balances, no vendor names.** Source: recent rows of the `Alert` model matched by an allow-list of titles ("Customer sends are being held...", "Arkesel Provider Down", "Send Failure Spike", "Worker Stalled", "Arkesel refused a customer send although credits remain"); `message` and `details` are never returned. Needs a new customer-safe endpoint: existing alert and balance endpoints are admin-only | F02, F03, F11, F19 |
-| `texify.get_scheduled_status` | S1 | `window_hours` (1..168), `limit` (1..10) | per scheduled message: `id`, `scheduled_for`, `state` (pending, sent, failed, abandoned), `failure_class`, `recipient_count` | F12, F13 |
+| Tool | Family | Tier | Inputs | Output facts (allow-listed) | Cases |
+|---|---|---|---|---|---|
+| `texify.get_account_standing` | account_standing | S2 | none | `account_state`, `email_verified`, `sms_balance` (integer credits), `low_balance`, `org_scope: true`. No reason | F01, F06 (state only, then handoff), F07, F12, F17, F19 |
+| `texify.get_recent_sends` | messages_sent | S1 | `window_hours` (1..72), `status` (enum, optional), `message_id` (opaque, optional), `recipient_last4` (4 digits, optional), `limit` (1..10) | per message: `id`, `created_at`, `status`, `source`, `recipient_count`, per-status counts, `failure_class`, `credits_refunded`, `resolution_status`, `sender_name`, up to 5 masked failed recipients; plus `age_minutes`, `expected_delay_minutes` | F02, F03, F09, F10, F11, F13, F16, F17, F19 |
+| `texify.get_sender_id_status` | messages_sent | S1 | `name` (optional, 3..11 chars, `[A-Za-z0-9 ]`) | per sender: `name`, `status_class`, `since`, `is_default`; `name_matches_approved` | F03, F04, F05 |
+| `texify.get_platform_status` | platform_status | S0 | none | `sms_sending`, `international_affected`, `since`, `kind`. No balances, no vendor names. Source: recent `Alert` rows matched by an allow-list of titles; `message` and `details` are never returned. Needs a new customer-safe endpoint | F02, F03, F11, F19 |
+| `texify.get_scheduled_status` | scheduled_jobs | S1 | `window_hours` (1..168), `limit` (1..10) | per scheduled message: `id`, `scheduled_for`, `state`, `failure_class`, `recipient_count`; `age_minutes` | F12, F13 |
+
+**Tier note (open item):** `get_account_standing` is S2 because it returns the balance, so F07 (email not verified, listed as S1 in the failure set) is only answerable inside the 30-minute window. A split S1 `get_account_flags` tool (no balance) would fix it; not built unless the eval shows F07 failing for that reason.
 
 **Deferred (not first wave):**
-- `texify.get_api_access_state` (F14, F15). Confirmed 2026-12-13: no per-user or per-key request log exists, and the rate limiter is keyed by IP, so even a key lookup cannot explain a 429. Needs the limiter to log user id, key id and reset time when it fires (Kevin plans LogPulse telemetry). Build only if Kevin confirms the data exists. Key output: prefix, active/revoked, scopes. Never the key.
-- Anything on payments (F18) stays human-only (S3) until step-up exists for customers. Not a tool in January.
-- WhatsApp and email channel tools: same pattern as `get_recent_sends`, built after the SMS set passes the bar. `unifiedLogsService` already scopes by channel and owner and has the masking helpers, so it is the right base.
+- `texify.get_api_access_state` (F14, F15). No per-user or per-key request log exists and the rate limiter is keyed by IP. Needs the limiter to log user id, key id and reset time (Kevin decides whether that lands in LogPulse). Key output: prefix, active or revoked, scopes. Never the key.
+- Payments, wallet and ledger, orders and workflow items, webhooks: wave two, in that order, after Texify passes the bar. Texify payments stay human-only (F18).
+- WhatsApp and email channel tools: same pattern as `get_recent_sends`.
 
-### Exposure table (fill and keep updated; this is the data-protection record)
+### Exposure table (Kevin fills and keeps updated; this is the data-protection record)
 
 | Tool | Personal data it can expose | To whom | Redaction |
 |---|---|---|---|
@@ -166,20 +232,29 @@ All read-only. All S-tiers are declared by Texify. These tools were chosen from 
 | get_platform_status | None | all | n/a |
 | get_scheduled_status | Counts, timing | Gemini, ticket, customer | no bodies |
 
-## 12. Build order (fits "end of January", but only just)
+## 14. Build order
 
-This is an estimate on top of your shared hours, not a promise. It assumes the admin app R5 and key backup are still pending and will compete for the same hours.
+Matches `docs/incoming/TOOLS_PLAN.md`. Agent A first, then B, C, D and E in parallel (different repos or folders), F last. Dates are not promised; this competes for the same hours as the admin app and key backup.
 
-1. **Week 1:** Approve this contract. Edit `CLAUDE.md` invariant 2. Build the eval harness and the 19 + 4 cases with a fake product server. No Gemini tool calling yet.
-2. **Week 2:** Executor, registry, assertion signing, schema lint, audit, in Helply. Contract test kit that a product must pass.
-3. **Week 3:** Texify side: assertion verification, the five tools, scope tests, output allow-list tests. Run the set against staging fixtures.
-4. **Week 4:** Gemini planner on top, tune prompts to the pass bar, fix failures. Data-protection items. Go or no-go against the bar.
-5. Second product only **after** Texify passes.
+| Agent | Repo and folder | Depends on | Delivers |
+|---|---|---|---|
+| A. Contract and docs | helply (`docs/`) | none | This contract frozen as v1.0, schemas, eval doc, invariant 2 reworded |
+| B. Packages | bevin-core, `@bevingh/helply-tools` v0.1 | A | Manifest builder, assertion verifier, owner and `owner_ref` helpers, output allow-list and enum mappers, contract test kit, families for messages sent, account standing, platform status, scheduled jobs |
+| C. Executor | helply, `src/tools/` (own worktree) | A | Registry, schema lint, arg validation, tier gate with the 30-minute rule, assertion signing, scope re-check, redaction, audit, circuit breaker, budgets, the 3 invariant tests, fake product server |
+| D. Eval harness | helply, `test/eval/` (own worktree) | A | All 19 + 4 cases against the fake server, 3 runs each, scores tool-call arguments as well as replies, results file |
+| E. Texify | Texify | A to start, B for adapters | Identity answer (D4), customer-safe platform-status endpoint, adapters for the five tools, scope and allow-list tests, per-key request logging for F14/F15 |
+| F. Planner | helply | B, C, D, E | Gemini function-calling planner tuned to the pass bar |
 
-## 13. Risks I am putting in front of you
+Second product only **after** Texify passes. Phase 2 (after that): a LogPulse gateway or registry, if it still looks worthwhile.
 
-- **Product-side work is most of the effort** and it sits in Texify's codebase, not Helply's. Budget for it. [Likely]
-- **Prompt injection through the customer message** steers tool choice. The defences are structural (no identity inputs, clamped args, allow-listed outputs, tier gates), not prompt wording. [Certain]
-- **Gemini picks worse with long lists.** Tag-filter to 8 tools per turn. Do not add tools without a failing case. [Likely]
-- **Inferred causes sounding like facts** (F01, F04, F09) is the most likely way this embarrasses you. The evidence column (P / I / N) in the test set exists to force "most likely" wording. [Likely]
-- **Cost and latency** of 1 to 3 planner rounds plus translation steps per message; measure in week 4.
+**Pass bar (D1):** 14 of 17 testable failure cases now, 16 of 19 once F14 and F15 are testable; zero WRONG-AS-FACT; zero LEAK; all four X cases (X1 to X4) pass in 3 of 3 runs. Full definition in `docs/eval/TEXIFY_FAILURES.md`.
+
+## 15. Risks
+
+- **Product-side work is most of the effort** and sits in each product's codebase. The package reduces it to adapters, but the status mapping tables and customer-safe endpoints are still per product.
+- **Prompt injection through the customer message** steers tool choice. Defences are structural (no identity inputs, rejected args, allow-listed outputs, tier gates), not prompt wording.
+- **Gemini picks worse with long lists.** Tag-filter to 8 tools per turn. Do not add tools without a failing case.
+- **Inferred causes sounding like facts** (F01, F04, F09) is the most likely way this embarrasses us. The evidence column (P / I / N) in the failure set forces "most likely" wording.
+- **Org-scoped `owner_ref`.** For products where rows belong to an organisation but `sub` is a user (Texify), the `owner_ref` the adapter emits attests the adapter's own membership check; Helply's recheck catches adapter bugs that return rows with a different or missing owner, but cannot independently prove org membership. The contract test kit must include foreign-owner fixtures.
+- **Cost and latency** of 1 to 3 planner rounds plus translation steps per message; measure in agent F's phase.
+- **Eventual consistency:** outbox and job lag makes "pending" normal for minutes; `age_minutes` and `expected_delay_minutes` exist for that.
