@@ -20,7 +20,9 @@ const rig = (state = makeState(), bugs = {}) => {
   const call = (tool, args = {}, over = {}, claimsOver = {}) => {
     const claims = {
       iss: "helply", aud: "texify", sub: CALLER.sub, subject_type: CALLER.subject_type, role: CALLER.role, ws: "ws1", conv: "c1", tool: `texify.${tool}`,
-      args_sha256: argsHash(args), tier_ok: "S2", session_iat: nowS - 60, iat: nowS, exp: nowS + 60, jti: `jti-${String((n += 1)).padStart(16, "0")}`, ...claimsOver,
+      args_sha256: argsHash(args), tier_ok: "S2", session_iat: nowS - 60, iat: nowS, exp: nowS + 60, jti: `jti-${String((n += 1)).padStart(16, "0")}`,
+      // v1.0.1: every S0 call is signed anonymous.
+      ...(tool === "get_platform_status" ? { sub: "anonymous", subject_type: "anonymous", role: "anonymous", tier_ok: "S0", session_iat: nowS } : {}), ...claimsOver,
     };
     return product.invoke(tool, { args, assertion: signAssertion(claims, privateKey, "k1"), bearer: product.serviceCredential, ...over });
   };
@@ -86,23 +88,23 @@ test("assertion checks: replay, tool mismatch, args mismatch, expiry, tier_ok, S
   const r = rig();
   const first = r.call("get_recent_sends", {}, {}, { jti: "fixedjti-0000000000" });
   assert.equal(first.http, 200);
-  assert.equal(r.call("get_recent_sends", {}, {}, { jti: "fixedjti-0000000000" }).body.audience_note, "assertion_replayed");
+  assert.equal(r.call("get_recent_sends", {}, {}, { jti: "fixedjti-0000000000" }).body.code, "assertion_replayed");
   // tool mismatch: assertion for another tool
-  assert.equal(r.call("get_recent_sends", {}, {}, { tool: "texify.get_account_standing" }).body.audience_note, "assertion_mismatch");
+  assert.equal(r.call("get_recent_sends", {}, {}, { tool: "texify.get_account_standing" }).body.code, "assertion_mismatch");
   // args hash mismatch
-  assert.equal(r.call("get_recent_sends", { limit: 5 }, {}, { args_sha256: argsHash({ limit: 6 }) }).body.audience_note, "assertion_mismatch");
+  assert.equal(r.call("get_recent_sends", { limit: 5 }, {}, { args_sha256: argsHash({ limit: 6 }) }).body.code, "assertion_mismatch");
   // expired and too long lived
-  assert.equal(r.call("get_recent_sends", {}, {}, { exp: nowS - 1 }).body.audience_note, "assertion_expired");
-  assert.equal(r.call("get_recent_sends", {}, {}, { exp: nowS + 600 }).body.audience_note, "assertion_expired");
+  assert.equal(r.call("get_recent_sends", {}, {}, { exp: nowS - 1 }).body.code, "assertion_expired");
+  assert.equal(r.call("get_recent_sends", {}, {}, { exp: nowS + 600 }).body.code, "assertion_expired");
   // tier above tier_ok
-  assert.equal(r.call("get_account_standing", {}, {}, { tier_ok: "S1" }).body.audience_note, "tier_above_tier_ok");
+  assert.equal(r.call("get_account_standing", {}, {}, { tier_ok: "S1" }).body.code, "tier_above_tier_ok");
   // S2 needs a session no older than 30 minutes
-  assert.equal(r.call("get_account_standing", {}, {}, { session_iat: nowS - 1801 }).body.audience_note, "step_up_required");
+  assert.equal(r.call("get_account_standing", {}, {}, { session_iat: nowS - 1801 }).body.code, "step_up_required");
   assert.equal(r.call("get_account_standing", {}, {}, { session_iat: nowS - 1799 }).http, 200);
   // bearer and signature
   assert.equal(r.call("get_recent_sends", {}, { bearer: "nope" }).http, 401);
   const forged = signAssertion({ iss: "helply", aud: "texify", sub: CALLER.sub, subject_type: "user", role: "owner", ws: "w", conv: "c", tool: "texify.get_recent_sends", args_sha256: argsHash({}), tier_ok: "S2", session_iat: nowS, iat: nowS, exp: nowS + 60, jti: "forged-000000000000" }, otherKey, "k1");
-  assert.equal(product.invoke("get_recent_sends", { args: {}, assertion: forged, bearer: product.serviceCredential }).body.audience_note, "assertion_bad_signature");
+  assert.equal(product.invoke("get_recent_sends", { args: {}, assertion: forged, bearer: product.serviceCredential }).body.code, "assertion_bad_signature");
   // invalid args are refused by the product as well, not only by the executor
   assert.equal(r.call("get_recent_sends", { limit: 1000 }).http, 400);
   assert.equal(r.call("get_recent_sends", { userId: "x" }).http, 400);
@@ -148,8 +150,25 @@ test("v1.0.1: the product refuses an anonymous assertion above S0, accepts it fo
   const ok = call("get_platform_status", {}, {}, anon);
   assert.equal(ok.http, 200);
   assert.equal(ok.body.evidence[0].owner_ref, ownerRef("ws1", "platform", "platform"));
-  assert.equal(call("get_platform_status", {}, {}, { ...anon, sub: "u_abena" }).http, 403, "anonymous subject_type must carry sub anonymous");
-  assert.equal(call("get_platform_status", {}, {}, { ...anon, role: "owner" }).http, 403);
+  assert.equal(call("get_platform_status", {}, {}, { ...anon, sub: "u_abena" }).http, 401, "anonymous subject_type must carry sub anonymous (claims schema)");
+  assert.equal(call("get_platform_status", {}, {}, { ...anon, role: "owner" }).http, 401);
+  // This fake also refuses a NON-anonymous S0 call, so an executor that signs another placeholder principal is caught.
+  const visitor = call("get_platform_status", {}, {}, { sub: "visitor", subject_type: "visitor", role: "visitor", tier_ok: "S0" });
+  assert.equal(visitor.http, 403);
+  assert.equal(visitor.body.code, "s0_not_anonymous");
+});
+
+test("v1.0.1: every non-2xx is an RFC 9457 problem document; an adapter fault is 5xx and carries no partial data", () => {
+  const p = (bugs) => rig(cases.find((c) => c.id === "F02").state(), bugs).call("get_recent_sends");
+  for (const bad of [rig().call("get_recent_sends", {}, { bearer: "nope" }), p({ adapterThrow: "get_recent_sends" }), p({ adapterBadRow: "get_recent_sends" })]) {
+    assert.equal(bad.contentType, "application/problem+json");
+    assert.deepEqual(Object.keys(bad.body).sort(), ["code", "detail", "status", "title", "type"]);
+    assert.equal(bad.body.status, bad.http);
+    assert.equal(bad.body.evidence, undefined);
+  }
+  assert.equal(p({ adapterThrow: "get_recent_sends" }).http, 500);
+  assert.equal(p({ adapterBadRow: "get_recent_sends" }).http, 502);
+  assert.equal(rig().call("get_recent_sends", {}, { bearer: "nope" }).http, 401);
 });
 
 test("v1.0.1: assertion iat tolerates 5 s of future skew, no more; exp has no grace", () => {

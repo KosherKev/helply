@@ -17,7 +17,7 @@ const serve = (product, { port = 0, host = "127.0.0.1" } = {}) =>
         try { parsed = JSON.parse(raw || "{}"); } catch { return send(400, { ok: false, status: "error" }); }
         const bearer = /^Bearer (.+)$/.exec(req.headers.authorization || "")?.[1];
         const out = product.invoke(m[1], { args: parsed.args, assertion: req.headers["x-helply-assertion"], bearer });
-        send(out.http, out.body);
+        res.writeHead(out.http, { "content-type": out.contentType || "application/json" }); res.end(JSON.stringify(out.body));
       });
     });
     server.listen(port, host, () => resolve({ server, url: `http://${host}:${server.address().port}`, close: () => new Promise((r) => server.close(r)) }));

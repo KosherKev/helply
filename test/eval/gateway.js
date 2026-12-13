@@ -71,7 +71,7 @@ const createGateway = ({ product, session, ws = "ws_eval", conv = "conv_eval", n
       session_iat: s0 ? nowS : session.iat, iat: nowS, exp: nowS + 60, jti: product.randomJti().padEnd(16, "0"),
     };
     const res = product.invoke(name, { args, assertion: signAssertion(claims, privateKey, kid), bearer });
-    if (res.http !== 200) return t(res.body.audience_note || `product_${res.http}`);
+    if (res.http !== 200) return t(res.body.code || `product_${res.http}`);
 
     const body = res.body;
     const outErrors = validate(OUTPUT_SCHEMA, body);

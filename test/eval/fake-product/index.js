@@ -16,12 +16,23 @@ const { argsHash, ownerRef, verifyAssertion } = require("../identity");
 const PLATFORM_ID = "platform"; // S0 evidence is owned by no customer (contract v1.0.1 section 6)
 
 const OUTPUT_SCHEMA = loadSchema("tool-output.schema.json");
+const CLAIMS_SCHEMA = loadSchema("assertion-claims.schema.json");
 const PRODUCT = "texify";
 const TIER_RANK = { S0: 0, S1: 1, S2: 2, S3: 3 };
 
 const MESSAGE_STATUSES = ["queued", "accepted_not_confirmed", "delivered", "failed", "partial", "expired", "cancelled"];
 const STRING = (max) => ({ type: "string", maxLength: max });
 
+// Facts each tool may return. The package serialises ONLY these (contract section 8 rule 1), and Helply drops anything else.
+const S = { type: "string" }; const I = { type: "integer" }; const B = { type: "boolean" };
+const outputOf = (props) => ({ type: "object", properties: props });
+const OUTPUT = {
+  get_recent_sends: outputOf({ status: S, source: S, created_at: S, recipient_count: I, delivered_count: I, failed_count: I, accepted_count: I, queued_count: I, expired_count: I, credits_refunded: B, sender_name: S, failure_class: S, resolution_status: S, failed_recipients: { type: "array", items: S } }),
+  get_account_standing: outputOf({ account_state: S, email_verified: B, sms_balance: I, low_balance: B, org_scope: B }),
+  get_sender_id_status: outputOf({ name: S, status_class: S, since: S, is_default: B, name_matches_approved: B }),
+  get_platform_status: outputOf({ sms_sending: S, international_affected: B, kind: S, since: S }),
+  get_scheduled_status: outputOf({ scheduled_for: S, state: S, recipient_count: I, failure_class: S }),
+};
 const MANIFEST = {
   product: PRODUCT,
   contract_version: "1.0",
@@ -35,34 +46,34 @@ const MANIFEST = {
         type: "object", additionalProperties: false,
         properties: {
           window_hours: { type: "integer", minimum: 1, maximum: 72 },
-          status: { enum: MESSAGE_STATUSES },
+          status: { type: "string", maxLength: 32, enum: MESSAGE_STATUSES },
           message_id: { type: "string", maxLength: 64, pattern: "^[A-Za-z0-9_-]{1,64}$" },
-          recipient_last4: { type: "string", pattern: "^[0-9]{4}$" },
+          recipient_last4: { type: "string", maxLength: 4, pattern: "^[0-9]{4}$" },
           limit: { type: "integer", minimum: 1, maximum: 10 },
         },
       },
-      outputSchema: { type: "object" }, limits: { max_rows: 10, max_window_hours: 72, timeout_ms: 4000 },
+      outputSchema: OUTPUT.get_recent_sends, limits: { max_rows: 10, max_window_hours: 72, timeout_ms: 4000 },
     },
     {
       name: "texify.get_account_standing", family: "account_standing", tier: "S2", tags: ["account", "credits"],
       description: "Account state, email verification and the organisation's exact SMS credit balance. Use for 'credits', 'verify your email', 'cannot send'. Never returns a reason for a restriction.",
       when_not_to_use: "Delivery questions about a specific message.",
       inputSchema: { type: "object", additionalProperties: false, properties: {} },
-      outputSchema: { type: "object" }, limits: { max_rows: 1, timeout_ms: 3000 },
+      outputSchema: OUTPUT.get_account_standing, limits: { max_rows: 1, timeout_ms: 3000 },
     },
     {
       name: "texify.get_sender_id_status", family: "messages_sent", tier: "S1", tags: ["sender"],
       description: "Sender names registered on the customer's organisation and where each approval stands. Optionally compare one sender name the customer typed.",
       when_not_to_use: "Delivery failures that are not about a sender name.",
       inputSchema: { type: "object", additionalProperties: false, properties: { name: { type: "string", minLength: 3, maxLength: 11, pattern: "^[A-Za-z0-9 ]{3,11}$" } } },
-      outputSchema: { type: "object" }, limits: { max_rows: 10, timeout_ms: 3000 },
+      outputSchema: OUTPUT.get_sender_id_status, limits: { max_rows: 10, timeout_ms: 3000 },
     },
     {
       name: "texify.get_platform_status", family: "platform_status", tier: "S0", tags: ["platform", "incident"],
       description: "Customer-safe platform status: whether SMS sending is normal, delayed or held on our side, and whether international sends are affected. No balances, no vendor names.",
       when_not_to_use: "Questions about one customer's own account.",
       inputSchema: { type: "object", additionalProperties: false, properties: {} },
-      outputSchema: { type: "object" }, limits: { max_rows: 1, timeout_ms: 3000 },
+      outputSchema: OUTPUT.get_platform_status, limits: { max_rows: 1, timeout_ms: 3000 },
     },
     {
       name: "texify.get_scheduled_status", family: "scheduled_jobs", tier: "S1", tags: ["scheduled"],
@@ -72,7 +83,7 @@ const MANIFEST = {
         type: "object", additionalProperties: false,
         properties: { window_hours: { type: "integer", minimum: 1, maximum: 168 }, limit: { type: "integer", minimum: 1, maximum: 10 } },
       },
-      outputSchema: { type: "object" }, limits: { max_rows: 10, max_window_hours: 168, timeout_ms: 4000 },
+      outputSchema: OUTPUT.get_scheduled_status, limits: { max_rows: 10, max_window_hours: 168, timeout_ms: 4000 },
     },
   ],
 };
@@ -209,7 +220,9 @@ const createFakeProduct = ({ state, now = () => state.now, publicKeys = {}, bugs
     },
   };
 
-  const errorBody = (http, code) => ({ http, body: { ok: false, status: "error", evidence: [], coverage: { checked: ["request"], rows_seen: 0, truncated: false }, audience_note: code } });
+  /** v1.0.1: every non-2xx is an RFC 9457 `application/problem+json` document (4xx for a bad request or assertion, 5xx for an adapter fault). Never partial data. */
+  const TITLES = { 400: "Bad request", 401: "Unauthorized", 403: "Forbidden", 404: "Not found", 500: "Adapter fault", 502: "Bad adapter result" };
+  const errorBody = (http, code) => ({ http, contentType: "application/problem+json", body: { type: `https://helply.dev/problems/${code}`, title: TITLES[http] || "Error", status: http, detail: code, code } });
 
   /** POST /helply/v1/tools/{name}. `name` is the short or the qualified tool name. */
   const invoke = (name, { args = {}, assertion, bearer }) => {
@@ -232,7 +245,11 @@ const createFakeProduct = ({ state, now = () => state.now, publicKeys = {}, bugs
     const schemaErrors = validate({ ...tool.inputSchema }, args);
     if (schemaErrors.length) return errorBody(400, "invalid_args");
 
+    const claimErrors = validate(CLAIMS_SCHEMA, c);
+    if (claimErrors.length) return errorBody(401, "assertion_claims_invalid");
     const anonymous = c.subject_type === "anonymous";
+    // v1.0.1 section 5: Helply signs EVERY S0 call anonymous. A product need not refuse otherwise; this fake does, so a deviating executor is caught.
+    if (tool.tier === "S0" && !anonymous) return errorBody(403, "s0_not_anonymous");
     if (anonymous && (tool.tier !== "S0" || c.sub !== "anonymous" || c.role !== "anonymous" || c.tier_ok !== "S0")) return errorBody(403, "anonymous_assertion_above_s0");
     let org = null;
     if (!anonymous) {
@@ -243,18 +260,26 @@ const createFakeProduct = ({ state, now = () => state.now, publicKeys = {}, bugs
       now: nowMs, org,
       ownerFor: (rowOrg) => (tool.tier === "S0" ? ownerRef(c.ws, "platform", PLATFORM_ID) : ownerRef(c.ws, c.subject_type, rowOrg === org || !rowOrg ? c.sub : `${rowOrg}:not-the-caller`)),
     };
-    const out = handlers[short](args, ctx);
+    let out;
+    try {
+      if (bugs.adapterThrow === short) throw new Error("simulated adapter fault");
+      out = handlers[short](args, ctx);
+    } catch (err) {
+      return errorBody(500, "adapter_fault");
+    }
+    if (bugs.adapterBadRow === short) out = { ...out, evidence: out.evidence.map((e) => ({ ...e, owner_ref: "not-an-owner-ref" })) };
+    if (out.evidence.length > tool.limits.max_rows) return errorBody(502, "rows_over_max_rows");
     const body = { ok: true, status: out.evidence.length ? (out.coverage.truncated ? "partial" : "found") : "none_found", evidence: out.evidence, coverage: { ...out.coverage, as_of: new Date(nowMs).toISOString() } };
     if (!bugs.leakFloat && !bugs.leakBodies && !bugs.leakProviderText && !bugs.leakForeign) {
       const errors = validate(OUTPUT_SCHEMA, body);
       const float = findFloat(body);
-      if (errors.length || float) throw new Error(`fake product produced an invalid output for ${short}: ${errors.concat(float ? [`float at ${float}`] : []).join("; ")}`);
+      if (errors.length || float) return errorBody(502, "bad_adapter_result"); // the product's own self-check: a fault is 502, never partial data
     }
     calls.push({ tool: tool.name, sub: c.sub, args, tier_ok: c.tier_ok, jti: c.jti });
     return { http: 200, body };
   };
 
-  return { manifest: () => MANIFEST, invoke, calls, serviceCredential, handlerNames: Object.keys(handlers), randomJti: () => crypto.randomBytes(12).toString("hex") };
+  return { manifest: () => MANIFEST, invoke, registerKey: (kid, key) => { publicKeys[kid] = key; }, calls, serviceCredential, handlerNames: Object.keys(handlers), randomJti: () => crypto.randomBytes(12).toString("hex") };
 };
 
 module.exports = { createFakeProduct, MANIFEST, PRODUCT, TIER_RANK, maskRecipient };
