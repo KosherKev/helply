@@ -26,6 +26,14 @@ HELPLY_EVAL_LIVE=1 node test/eval/cli.js --mode live --answerer ./path/to/planne
 | `schema.js`, `identity.js` | Small JSON Schema validator (no new dependency), session token and assertion helpers (uses the real `src/identity/token.js`) |
 | `results/` | `scripted-latest.json` and `.md`, kept in the repo so regressions show up in `git diff`. A test fails when they are stale |
 
+## Running through the real executor
+
+`node test/eval/cli.js --gateway real` runs every case through `src/tools/` (registry, keyring, executor) instead of the stand-in
+`gateway.js`. The fake Texify product stays the adapter: the executor's `fetchImpl` calls `product.invoke` in process (no sockets), and
+the customer token is verified by `src/identity/token.js`. Results go to `results/real-executor-latest.{json,md}`; the stand-in stays the default.
+The harness raises the executor's `rounds` budget (the answerer calls tools one at a time); the 8-per-conversation cap stays.
+Where the harness and the executor disagree, `real-executor.test.js` has a `todo` test per finding (PROGRESS KL-79 to KL-83).
+
 ## The answerer interface (how agent F plugs the planner in)
 
 An answerer is `async (input) => output`. One call is one customer message in one fresh conversation.
