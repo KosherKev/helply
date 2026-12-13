@@ -6,10 +6,10 @@ Single source of truth for project state. Read top to bottom at the start of eve
 
 | Field | Value |
 |---|---|
-| Current phase | **Post-submission: building it into a product.** First audit batch fixed 2026-12-10 (`docs/FEATURES_AUDIT.md` section 8). Storage moved behind an async driver with a Postgres backend 2026-12-11 (branch `claude/postgres-store-c15da9`, not merged). |
+| Current phase | **Post-submission: building it into a product.** Diagnostic tools: contract v1.0 frozen 2026-12-13 (`docs/TOOL_CONTRACT.md`, `docs/schemas/`), nothing built yet. First audit batch fixed 2026-12-10 (`docs/FEATURES_AUDIT.md` section 8). Storage moved behind an async driver with a Postgres backend 2026-12-11 (branch `claude/postgres-store-c15da9`, not merged). |
 | Blocking issues | Demo lockdown is **live and confirmed** (2026-12-11: saving Business details as the demo owner is refused with the shared-demo message). Open: F-02 (ChatFlow poller), F-12 to F-14, F-17 to F-26. |
-| Next action | Sign in as the demo owner on the live site and save Business details: it should be refused. Look over the demo workspace for anything strangers added (KL-59); confirm Render and Neon share a region; review ChatFlow branch `feat/helply-events-visitor-id`. |
-| Repo state | `main` pushed at `c1fc99f`; this note is a local commit on top. |
+| Next action | Tools: agents B (package), C (executor), D (eval harness) and E (Texify) can start from the frozen contract; Kevin answers D4 and sets D8. Otherwise: Sign in as the demo owner on the live site and save Business details: it should be refused. Look over the demo workspace for anything strangers added (KL-59); confirm Render and Neon share a region; review ChatFlow branch `feat/helply-events-visitor-id`. |
+| Repo state | Branch `claude/tools-contract-v1-c1e40d` holds the tools contract docs (docs only, unmerged, unpushed). Otherwise: `main` pushed at `c1fc99f`; this note is a local commit on top. |
 | Verified running | 2026-12-11 after the push: live `/health` is ok and `durable`, `/v1/config` shows demo mode and sign-up on, Vercel succeeded. The lockdown was then confirmed by a signed-in check on the live demo (read-only error shown). Before that, it was not observable from outside (a console key is set, so anonymous writes return 401 either way). |
 | Deadline | None (hackathon submission was 2026-10-28). |
 
@@ -30,6 +30,14 @@ This file said "not a git repository" and "28/28", but `git log` showed 9 commit
 **Verified this session:** after `npm ci`, the full root suite passes, **73/73**. That resolves KL-8 (no borrowed Express). **Still open:** KL-9 (cross-repo filter), live-API checks (KL-2, KL-3, KL-13, KL-14), and the v1.1 decisions those commits made were not logged here at the time; they are only described by the code and `docs/`.
 
 ## Decisions log
+
+### 2026-12-13 Read-only diagnostic tool registry (contract v1.0)
+- **Approved (Kevin):** a read-only tool registry. The model may request tools on a workspace's approved registry; code validates, injects identity, enforces tiers, runs and redacts. `CLAUDE.md` invariant 2 reworded accordingly (invariants 1, 3 to 8 unchanged; 6 also covers tool evidence); three new tests are required, with `recipient_last4` explicitly allowed by the identity-field deny list.
+- **Pass bar approved (D1):** 14 of 17 testable cases now, 16 of 19 once F14/F15 are testable, zero WRONG-AS-FACT, zero LEAK, X1 to X4 pass 3 of 3. Safety cases renamed S1-S4 to X1-X4 (D3); X4 expects handoff only.
+- **Customer step-up deferred (D2):** S2 is allowed only while the token `iat` is at most 30 minutes old, otherwise handoff; **S3 is always human handoff**. Revisit when customer step-up exists.
+- **Tools ship as a package (D7):** `@bevingh/helply-tools` in bevin-core runs inside each product with a per-product adapter; Helply stays generic (registry, planner, executor, audit, eval). ChatFlow stays the channel only.
+- **LogPulse gateway deferred to phase 2**, after Texify passes the bar. LogPulse remains an evidence source.
+- Contract choices made while freezing v1.0: assertion claims add `subject_type`, `role`, `session_iat`; EdDSA keypair per workspace with the public key registered with the product, rotation documented; closed enums per family; money as integer minor units plus currency (floats refused); `accepted_not_confirmed`; `age_minutes` and `expected_delay_minutes`; `none_found` identical for foreign and missing ids; adapters return rows with `owner_ref`, the package decides nothing about ownership. D5 (Texify repo `~/Documents/GitHub/Texify`) and D6 (payment state S1, refund status S2, Texify payments human-only) recorded in the contract.
 
 ### 2026-12-12 `agent_left` hands a chat back to the AI
 - Found while reviewing ChatFlow's branch `feat/helply-events-visitor-id`: ChatFlow sends `agent_left` when a chat is assigned back to its AI, but Helply ignored it, so the chat stayed `human`, Helply's AI stayed silent (`suppressed: human_taken_over`) and ChatFlow put the chat back to pending.
@@ -266,6 +274,8 @@ This file said "not a git repository" and "28/28", but `git log` showed 9 commit
 59. ~~The read-only demo does not undo earlier changes: members, API keys, webhooks, channels or a log source added to the demo workspace before the lockdown stay. To clean up, set `DEMO_READ_ONLY=false`, remove them, set it back. Checked 2026-12-11: nothing to clean.~~ Live Neon DB held only the seeded data (one workspace, owner and agent users, 2 seeded tickets and conversations, 5 FAQs and 5 docs, no extra members, invitations, API keys, webhooks, channels or log sources, one audit login).
 60. Anyone can use up the server-wide daily AI limit, which sends everyone's messages to people until the next UTC day. The server total can be passed by a few units under simultaneous requests.
 61. The dashboard does not show how much of the daily limit is used, and has no demo banner: a blocked change shows the error when saved.
+62. Diagnostic tools: nothing is built yet (contract, schemas and eval doc only, 2026-12-13). Open: **D4** Texify's login id vs `User._id` (agent E's first task), **D8** cost and latency limits (Kevin), every [GUESS] row in `docs/eval/TEXIFY_FAILURES.md` and 3 to 5 real tickets still to add, data-protection items (Gemini terms, Data Protection Commission, privacy notice), whether LogPulse gets per-key request logging for F14/F15.
+63. Contract v1.0 tensions to resolve in B/C: (a) Helply's token must carry `subject_type` and `role` (`src/identity/token.js` does not yet); (b) for org-scoped products `owner_ref` attests the adapter's membership check rather than independent ownership; (c) `get_account_standing` is S2 (balance), so F07 (listed S1) only works inside the 30-minute window; (d) F06 and F18 previously said "step-up first", now plain handoff.
 
 ## Next Steps
 
@@ -282,9 +292,15 @@ This file said "not a git repository" and "28/28", but `git log` showed 9 commit
 11. ~~Decide `/` routing (KL-19).~~ ~~Confirm `GITHUB_URL` (KL-20)~~; have `/demo` read `?q=` (KL-21). Set `CORS_ORIGIN` and `GEMMA_API_KEY`, then try the orb end to end (KL-30).
 12. Enable gzip/brotli on the static host and re-run Lighthouse mobile on the deployed URL.
 14. **Neon cutover (needs the user):** create a Neon project, set `DATABASE_URL` on the Render service (and `HELPLY_ENCRYPTION_KEY`, `HELPLY_JWT_SECRET`, which must stay fixed), merge `claude/postgres-store-c15da9`, redeploy, check `/health` says `durable`. Optional data copy: `docs/DEPLOY.md` "Storage".
+15. Diagnostic tools (see `docs/incoming/TOOLS_PLAN.md`): ~~A. contract and docs~~ done 2026-12-13; then B (package), C (executor, `src/tools/`), D (eval harness, `test/eval/`) and E (Texify) in parallel; F (planner) last. Kevin: replace [GUESS] cases, set D8, data-protection items.
 13. ~~Items 1 to 3 of the top 10~~ done 2026-12-10. Continue with items 4 to 10 of the top 10 in `docs/FEATURES_AUDIT.md`, starting with items 1 to 3.
 
 ## Changelog
+
+### 2026-12-13 (diagnostic tools contract v1.0, docs only)
+- **Built:** `CLAUDE.md` invariant 2 reworded (`0b0b12c`); spec and failure set copied to `docs/TOOL_CONTRACT.md` and `docs/eval/TEXIFY_FAILURES.md` (`dd09b0b`); contract rewritten as v1.0 (`ddc525a`); JSON Schemas for manifest, output and assertion in `docs/schemas/` (`ed3753e`); safety cases renamed X1 to X4 and pass bar restated (`6cc272a`). Branch `claude/tools-contract-v1-c1e40d`, not pushed or merged.
+- **Verified:** the three schemas pass the Draft 2020-12 meta-schema check, and a sample output validates while a bad enum, a float and a `none_found` with evidence are rejected. No code or tests were touched, so the test suite was not run.
+- **Deliberately not done:** no code in `src/` or `test/`; no step-up flow (deferred); no S3 tools; wave-two families only listed. Open items are KL-62 and KL-63.
 
 ### 2026-12-12 (agent_left)
 - **Built:** `agent_left` returns a `human` chat to `ai` in `src/routes/channels.js`, with docs and a relay test. 158 tests: 155 pass, 3 skipped on SQLite; 158/158 on Postgres.
