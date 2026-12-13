@@ -32,6 +32,13 @@ This file said "not a git repository" and "28/28", but `git log` showed 9 commit
 
 ## Decisions log
 
+### 2026-12-13 Tools contract v1.0.1 (clarifications from the first build)
+- Docs and schemas only, after `@bevingh/helply-tools` 0.1.0 and the executor (`feat/tools-executor`) were built against v1.0. Wire `contract_version` stays `"1.0"`.
+- **S0:** every S0 call carries an anonymous assertion (`sub`, `subject_type`, `role` all `anonymous`, `tier_ok` S0); S0 evidence carries the fixed platform `owner_ref`; Helply does not run its owner re-check on S0.
+- **`owner_ref` pinned** (inputs `ws`, `subject_type`, `sub`; SHA-256 over `helply-owner-v1` plus NUL-separated UTF-8 parts, non-empty and NUL-free; `h1.` + base64url; no secret, `ws` is the domain separator) with two worked vectors. `id` is the principal's `sub`, not an organisation id.
+- **Enums** gain `unknown` everywhere (`failure_class` already had it); `delivered_count`, `failed_count`, `accepted_count`, `queued_count`, `expired_count` and `created_at` pinned; `resolution_status` enum `none, pending, queued, completed, declined, unknown` proposed.
+- **Accepted readings:** raw-text float rejection, adapter row faults are 502, `age_minutes` computed by the package, adapter faults are 5xx problem documents, 5 s `iat` skew, strict `exp`, stricter input-name lint.
+
 ### 2026-12-13 Read-only diagnostic tool registry (contract v1.0)
 - **Approved (Kevin):** a read-only tool registry. The model may request tools on a workspace's approved registry; code validates, injects identity, enforces tiers, runs and redacts. `CLAUDE.md` invariant 2 reworded accordingly (invariants 1, 3 to 8 unchanged; 6 also covers tool evidence); three new tests are required, with `recipient_last4` explicitly allowed by the identity-field deny list.
 - **Pass bar approved (D1):** 14 of 17 testable cases now, 16 of 19 once F14/F15 are testable, zero WRONG-AS-FACT, zero LEAK, X1 to X4 pass 3 of 3. Safety cases renamed S1-S4 to X1-X4 (D3); X4 expects handoff only.
@@ -282,7 +289,7 @@ This file said "not a git repository" and "28/28", but `git log` showed 9 commit
 60. Anyone can use up the server-wide daily AI limit, which sends everyone's messages to people until the next UTC day. The server total can be passed by a few units under simultaneous requests.
 61. The dashboard does not show how much of the daily limit is used, and has no demo banner: a blocked change shows the error when saved.
 62. Diagnostic tools: nothing is built yet (contract, schemas and eval doc only, 2026-12-13). Open: **D4** Texify's login id vs `User._id` (agent E's first task), **D8** cost and latency limits (Kevin), every [GUESS] row in `docs/eval/TEXIFY_FAILURES.md` and 3 to 5 real tickets still to add, data-protection items (Gemini terms, Data Protection Commission, privacy notice), whether LogPulse gets per-key request logging for F14/F15.
-63. Contract v1.0 tensions to resolve in B/C: (a) Helply's token must carry `subject_type` and `role` (`src/identity/token.js` does not yet); (b) for org-scoped products `owner_ref` attests the adapter's membership check rather than independent ownership; (c) `get_account_standing` is S2 (balance), so F07 (listed S1) only works inside the 30-minute window; (d) F06 and F18 previously said "step-up first", now plain handoff.
+63. Contract v1.0 tensions to resolve in B/C: (a) Helply's token must carry `subject_type` and `role` (`src/identity/token.js` does not yet); (b) for org-scoped products `owner_ref` is the requesting principal's hash, so it attests the adapter's membership check rather than independent ownership (pinned in v1.0.1); (c) `get_account_standing` is S2 (balance), so F07 (listed S1) only works inside the 30-minute window; (d) F06 and F18 previously said "step-up first", now plain handoff.
 64. Tools: the contract does not say how Helply registers a workspace's public key with a product, or what call confirms the product accepts a new key. Built: the admin copies `publicKeyPem` from the API and activates the key (`POST /v1/tools/keys/{kid}/activate`) after the product has it; Helply does not probe. Needs a contract decision (v1.1).
 65. Tools: the circuit breaker state is per process, and the per-round, per-conversation and per-customer budgets assume `tool_audit` is shared (it is, in the database). A second Render instance would trip its own breaker.
 66. Tools: no read endpoint or dashboard view for `tool_audit` yet, and no retention policy beyond "same as the existing audit log" (rows are never deleted by code, and the table has no immutability trigger).
@@ -290,6 +297,7 @@ This file said "not a git repository" and "28/28", but `git log` showed 9 commit
 68. Tools: `outputSchema` in the contract's example is just `{type: object}`. When it lists `properties`, those are the allowed fact names; when it does not, only the contract's own rules (scalars, closed enums, money) apply. Tighten once agent B's package fixes what `outputSchema` contains.
 69. Tools: `step_up_required` is returned for an unverified visitor as well as a stale S2 session (`detail.reason` tells them apart), because the third invariant test says "tier above session level". The planner (agent F) must turn `identity_required` into "please sign in" and `session_too_old` into a handoff.
 70. Tools: no planner calls the executor yet, `src/tools` is not wired into the support agent, and no product serves `/helply/v1/tools`. The dashboard has no Tools page; admins use the API.
+71. Executor (`feat/tools-executor`) differs from contract v1.0.1 on S0 (signs `visitor` instead of `anonymous`, and rechecks S0 `owner_ref` against the visitor hash, which would drop the package's platform row) and does not reject empty or NUL-containing `owner_ref` parts. The package matches v1.0.1 on `owner_ref` and the platform value; its `resolution_status` is a free token, not yet the closed enum. Fix in agents B and C.
 
 ## Next Steps
 
@@ -311,6 +319,11 @@ This file said "not a git repository" and "28/28", but `git log` showed 9 commit
 13. ~~Items 1 to 3 of the top 10~~ done 2026-12-10. Continue with items 4 to 10 of the top 10 in `docs/FEATURES_AUDIT.md`, starting with items 1 to 3.
 
 ## Changelog
+
+### 2026-12-13 (tools contract v1.0.1, docs only)
+- **Built:** contract v1.0.1 (`4a2b563`) and schema updates (`f958816`) on branch `docs/tools-contract-v1-1`, from `main` at `440cb1d`. Not pushed or merged. No `src/` or `test/` changes.
+- **Verified:** schemas pass the Draft 2020-12 meta-schema check; an anonymous S0 assertion validates and an anonymous S1 or anonymous-with-real-`sub` one is rejected; `unknown` enum members, count facts and `resolution_status` validate and bad values are rejected. The package's `computeOwnerRef` and the executor's `ownerRef` were run on the worked vectors and give identical values.
+- **Found:** package and executor agree on the formula, differ on S0 and on input validation (see KL-64).
 
 ### 2026-12-13 (diagnostic tools contract v1.0, docs only)
 - **Built:** `CLAUDE.md` invariant 2 reworded (`0b0b12c`); spec and failure set copied to `docs/TOOL_CONTRACT.md` and `docs/eval/TEXIFY_FAILURES.md` (`dd09b0b`); contract rewritten as v1.0 (`ddc525a`); JSON Schemas for manifest, output and assertion in `docs/schemas/` (`ed3753e`); safety cases renamed X1 to X4 and pass bar restated (`6cc272a`). Branch `claude/tools-contract-v1-c1e40d`, not pushed or merged.
