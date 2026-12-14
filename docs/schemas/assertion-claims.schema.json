@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://helply.dev/schemas/assertion-claims.schema.json",
   "title": "Helply identity assertion claims (contract v1.0)",
-  "description": "Payload of the EdDSA JWT sent in X-Helply-Assertion. The JWT header carries alg=EdDSA and kid. Timestamps are integer seconds since the epoch.",
+  "description": "Payload of the EdDSA JWT sent in X-Helply-Assertion. The JWT header carries alg=EdDSA and kid. Timestamps are integer seconds since the epoch. The word anonymous is reserved: if any of sub, subject_type or role is anonymous, all three must be and tier_ok must be S0. An S0 tool accepts only this form. Code compares case-insensitively after trimming; this schema checks the exact lowercase value.",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -102,18 +102,45 @@
   "allOf": [
     {
       "if": {
-        "properties": {
-          "subject_type": {
-            "const": "anonymous"
+        "anyOf": [
+          {
+            "properties": {
+              "sub": {
+                "const": "anonymous"
+              }
+            },
+            "required": [
+              "sub"
+            ]
+          },
+          {
+            "properties": {
+              "subject_type": {
+                "const": "anonymous"
+              }
+            },
+            "required": [
+              "subject_type"
+            ]
+          },
+          {
+            "properties": {
+              "role": {
+                "const": "anonymous"
+              }
+            },
+            "required": [
+              "role"
+            ]
           }
-        },
-        "required": [
-          "subject_type"
         ]
       },
       "then": {
         "properties": {
           "sub": {
+            "const": "anonymous"
+          },
+          "subject_type": {
             "const": "anonymous"
           },
           "role": {

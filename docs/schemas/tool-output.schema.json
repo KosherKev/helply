@@ -95,6 +95,32 @@
           }
         }
       }
+    },
+    {
+      "if": {
+        "properties": {
+          "coverage": {
+            "required": [
+              "rows_dropped"
+            ],
+            "properties": {
+              "rows_dropped": {
+                "minimum": 1
+              }
+            }
+          }
+        },
+        "required": [
+          "coverage"
+        ]
+      },
+      "then": {
+        "properties": {
+          "status": {
+            "const": "partial"
+          }
+        }
+      }
     }
   ],
   "$defs": {
@@ -350,6 +376,14 @@
             "created_at": {
               "type": "string",
               "format": "date-time"
+            },
+            "sender_name": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9 ]{1,11}$"
+            },
+            "name": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9 ]{1,11}$"
             }
           }
         },
@@ -395,8 +429,23 @@
         "as_of": {
           "type": "string",
           "format": "date-time"
+        },
+        "rows_dropped": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Rows the product dropped because a field failed its pattern (for example sender_name). Count only. Status is partial when above 0."
         }
       }
+    },
+    "auditFailureCause": {
+      "enum": [
+        "adapter_threw",
+        "adapter_timeout",
+        "adapter_bad_result",
+        "adapter_http_error",
+        "adapter_unreachable"
+      ],
+      "description": "Closed cause recorded in the audit row when an adapter call fails. Not part of the response body; listed here so both sides share one enum."
     }
   }
 }
