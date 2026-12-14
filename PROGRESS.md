@@ -32,6 +32,10 @@ This file said "not a git repository" and "28/28", but `git log` showed 9 commit
 
 ## Decisions log
 
+### 2026-12-14 Tools contract v1.0.2
+- Docs and schemas only; wire `contract_version` stays `"1.0"`. Anonymous means anonymous (S0 tools take only the anonymous assertion; the word is reserved for it); exact check order with `jti` consumed only after args, tier and budget checks; manifest `outputSchema.properties` required and non-empty; a missing or null required enum is a 502, only unmappable values become `unknown`; scheduled `state` gains `cancelled`; a bad `sender_name` drops the row and makes the call `partial`; `get_sender_id_status` answers `none_found`; closed audit `failure_cause` enum; masked recipients pass through and may only be reduced; the test kit cannot prove scoping, so each product proves member-level and org-level scoping itself.
+- Open question left for Kevin (contract section 16): masked-recipient shape and whether a redaction test is wanted. `redact.js` leaves `***123` alone today.
+
 ### 2026-12-13 Tools contract v1.0.1 (clarifications from the first build)
 - Docs and schemas only, after `@bevingh/helply-tools` 0.1.0 and the executor (`feat/tools-executor`) were built against v1.0. Wire `contract_version` stays `"1.0"`.
 - **S0:** every S0 call carries an anonymous assertion (`sub`, `subject_type`, `role` all `anonymous`, `tier_ok` S0); S0 evidence carries the fixed platform `owner_ref`; Helply does not run its owner re-check on S0.
@@ -297,6 +301,9 @@ This file said "not a git repository" and "28/28", but `git log` showed 9 commit
 68. Tools: `outputSchema` in the contract's example is just `{type: object}`. When it lists `properties`, those are the allowed fact names; when it does not, only the contract's own rules (scalars, closed enums, money) apply. Tighten once agent B's package fixes what `outputSchema` contains.
 69. Tools: `step_up_required` is returned for an unverified visitor as well as a stale S2 session (`detail.reason` tells them apart), because the third invariant test says "tier above session level". The planner (agent F) must turn `identity_required` into "please sign in" and `session_too_old` into a handoff.
 70. Tools: no planner calls the executor yet, `src/tools` is not wired into the support agent, and no product serves `/helply/v1/tools`. The dashboard has no Tools page; admins use the API.
+72. Tools, executor (agent C) changes needed for contract v1.0.2: sign only the anonymous form on S0 and refuse the reserved word `anonymous` on a real principal (`step_up_required`); refuse manifests without `outputSchema.properties` and filter to declared facts only (supersedes KL-68); consume `jti` last, in the order given in contract section 5; record the closed `failure_cause` in `tool_audit` (no message text); the executor must also tolerate `cancelled` and `partial`/`rows_dropped` in responses.
+73. Tools, package (agent B) changes needed for v1.0.2: a bad `sender_name` must drop the row and return `partial` with `coverage.rows_dropped` (0.1.0 returns 502, so a 0.1.1 is needed); pass product-masked recipients such as `***123` through unchanged; `get_sender_id_status` returns `none_found` with coverage when nothing matches; `cancelled` in the scheduled state mapper; the missing or null required enum check stays a 502 `adapter_bad_result`; the kit gains the limits note (it cannot prove scoping, products must).
+74. Tools: KL-64 (how a workspace's public key is registered with a product, and the call that confirms it) is **still open** and is not addressed by v1.0.2.
 71. Executor (`feat/tools-executor`) differs from contract v1.0.1 on S0 (signs `visitor` instead of `anonymous`, and rechecks S0 `owner_ref` against the visitor hash, which would drop the package's platform row) and does not reject empty or NUL-containing `owner_ref` parts. The package matches v1.0.1 on `owner_ref` and the platform value; its `resolution_status` is a free token, not yet the closed enum. Fix in agents B and C.
 
 ## Next Steps
@@ -319,6 +326,11 @@ This file said "not a git repository" and "28/28", but `git log` showed 9 commit
 13. ~~Items 1 to 3 of the top 10~~ done 2026-12-10. Continue with items 4 to 10 of the top 10 in `docs/FEATURES_AUDIT.md`, starting with items 1 to 3.
 
 ## Changelog
+
+### 2026-12-14 (tools contract v1.0.2, docs only)
+- **Built:** contract text (`456d7fe`, `029e330`) and schemas (`b150c3f`) on branch `docs/tools-contract-v1-2`, cut from `main` at `3aa86ce`. Not pushed or merged. No `src/` or `test/` changes.
+- **Verified:** schemas pass the Draft 2020-12 meta-schema check; sample documents for the anonymous all-or-none rule, empty `outputSchema.properties`, `partial` with `rows_dropped` and a bad `sender_name` behave as intended.
+- **Deliberately not done:** wire version not bumped; no code, so KL-72 and KL-73 stay open for agents C and B.
 
 ### 2026-12-13 (tools contract v1.0.1, docs only)
 - **Built:** contract v1.0.1 (`2942391`) and schema updates (`65aff21`) on branch `docs/tools-contract-v1-1`, rebased onto `main` at `672f7f4`. Not pushed or merged. No `src/` or `test/` changes.
