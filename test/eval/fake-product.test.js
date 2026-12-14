@@ -207,3 +207,37 @@ test("v1.0.1: pinned count facts, created_at beside observed_at, and the closed 
   assert.equal(facts("F17")[0].resolution_status, "completed");
   assert.equal(facts("F09")[0].resolution_status, "none");
 });
+
+test("v1.0.2: a sender_name that fails the pattern drops the row, the call is partial with coverage.rows_dropped (validates against the output schema); all rows dropped is partial with no evidence", () => {
+  const { message, recipients } = require("./fake-product/state");
+  const bad = (id) => message({ id, senderName: "WAY TOO LONG NAME", recipients: recipients([["+233241234567", "delivered"]]) });
+  const one = rig(makeState({ messages: [message({ id: "m_ok", recipients: recipients([["+233241234567", "delivered"]]) }), bad("m_bad")] })).call("get_recent_sends");
+  assert.equal(one.body.status, "partial");
+  assert.equal(one.body.coverage.rows_dropped, 1);
+  assert.deepEqual(one.body.evidence.map((e) => e.id), ["m_ok"]);
+  assert.deepEqual(validate(OUT, one.body), []);
+  const all = rig(makeState({ messages: [bad("m_bad")] })).call("get_recent_sends");
+  assert.equal(all.body.status, "partial");
+  assert.deepEqual(all.body.evidence, []);
+  assert.equal(all.body.coverage.rows_dropped, 1);
+  assert.deepEqual(validate(OUT, all.body), []);
+});
+
+test("v1.0.2: get_sender_id_status answers none_found with coverage when nothing matches; scheduled state cancelled is a real state", () => {
+  const none = rig().call("get_sender_id_status", { name: "NOSUCH" });
+  assert.equal(none.body.status, "none_found");
+  assert.deepEqual(none.body.evidence, []);
+  assert.deepEqual(none.body.coverage.checked, ["sender_ids"]);
+  assert.ok(!JSON.stringify(none.body).includes("NOSUCH"));
+  assert.deepEqual(validate(OUT, none.body), []);
+  const sch = rig(makeState({ scheduled: [{ org: CALLER.org, id: "sch_c", scheduledFor: new Date(NOW - 3600_000).toISOString(), status: "cancelled", recipientCount: 3, body: "x" }] })).call("get_scheduled_status");
+  assert.equal(sch.body.evidence[0].facts.state, "cancelled");
+  assert.deepEqual(validate(OUT, sch.body), []);
+});
+
+test("v1.0.2: the validator understands anyOf (the reserved-word rule): a real principal named anonymous in any one claim is refused by the claims schema", () => {
+  const CLAIMS = loadSchema("assertion-claims.schema.json");
+  const base = { iss: "helply", aud: "texify", sub: "u1", subject_type: "user", role: "owner", ws: "w", conv: "c", tool: "texify.get_recent_sends", args_sha256: "0".repeat(64), tier_ok: "S1", session_iat: 1, iat: 1, exp: 2, jti: "j".repeat(16) };
+  assert.deepEqual(validate(CLAIMS, base), []);
+  for (const k of ["sub", "subject_type", "role"]) assert.notDeepEqual(validate(CLAIMS, { ...base, [k]: "anonymous" }), [], k);
+});

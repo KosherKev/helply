@@ -21,6 +21,7 @@ const PRODUCT = "texify";
 const TIER_RANK = { S0: 0, S1: 1, S2: 2, S3: 3 };
 
 const MESSAGE_STATUSES = ["queued", "accepted_not_confirmed", "delivered", "failed", "partial", "expired", "cancelled"];
+const SENDER_NAME_RE = /^[A-Za-z0-9 ]{1,11}$/;
 const STRING = (max) => ({ type: "string", maxLength: max });
 
 // Facts each tool may return. The package serialises ONLY these (contract section 8 rule 1), and Helply drops anything else.
@@ -95,7 +96,7 @@ const SOURCE_MAP = { api: "api", dashboard: "dashboard", scheduled: "scheduled" 
 const RESOLUTION_MAP = { completed: "completed", queued: "queued", pending: "pending", declined: "declined" };
 const SENDER_MAP = { approved: "approved", provider_approved: "approved", submitted: "waiting_provider", requested: "waiting_provider", rejected: "rejected", provider_rejected: "rejected" };
 const USER_STATUS_MAP = { active: "active", pending: "pending_approval", suspended: "restricted", locked: "locked_temporarily", deleted: "deactivated" };
-const SCHEDULED_MAP = { pending: "pending", processing: "pending", sent: "sent", failed: "failed", abandoned: "abandoned" };
+const SCHEDULED_MAP = { pending: "pending", processing: "pending", sent: "sent", failed: "failed", abandoned: "abandoned", cancelled: "cancelled" };
 const scheduledFailure = (text) => (/insufficient credits/i.test(text || "") ? "insufficient_credits" : /abandoned while processing/i.test(text || "") ? "abandoned_midsend" : text ? "unknown" : null);
 // Customer-safe platform status comes from an allow-list of Alert titles; `message` and `details` are never read.
 const ALERT_TITLES = [
@@ -137,9 +138,12 @@ const createFakeProduct = ({ state, now = () => state.now, publicKeys = {}, bugs
       if (args.recipient_last4) rows = rows.filter((m) => m.recipients.some((r) => r.number.endsWith(args.recipient_last4)));
       rows.sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
       const limit = args.limit ?? 10;
-      const page = rows.slice(0, limit);
+      const paged = rows.slice(0, limit);
+      // v1.0.2: a row whose sender_name fails the contract pattern is dropped, not repaired; the call is partial with a count.
+      const page = bugs.keepBadSenderName ? paged : paged.filter((m) => SENDER_NAME_RE.test(m.senderName ?? ""));
+      const dropped = paged.length - page.length;
       return {
-        coverage: { checked: ["sms_messages"], window_hours: windowHours, rows_seen: rows.length, truncated: rows.length > page.length },
+        coverage: { checked: ["sms_messages"], window_hours: windowHours, rows_seen: rows.length, truncated: rows.length > paged.length, ...(dropped ? { rows_dropped: dropped } : {}) },
         evidence: page.map((m) => {
           const failed = m.recipients.filter((r) => r.status === "failed");
           const facts = {
@@ -175,8 +179,9 @@ const createFakeProduct = ({ state, now = () => state.now, publicKeys = {}, bugs
     },
 
     get_sender_id_status: (args, ctx) => {
-      const rows = rowsFor("senders", ctx.org);
       const wanted = args.name ? args.name.toLowerCase() : null;
+      // v1.0.2: no matching sender is the none_found envelope with coverage, never a not_found row.
+      const rows = rowsFor("senders", ctx.org).filter((s) => !wanted || s.name.toLowerCase() === wanted).filter((s) => SENDER_NAME_RE.test(s.name));
       return {
         coverage: { checked: ["sender_ids"], rows_seen: rows.length, truncated: false },
         evidence: rows.map((s, i) => ({
@@ -269,8 +274,8 @@ const createFakeProduct = ({ state, now = () => state.now, publicKeys = {}, bugs
     }
     if (bugs.adapterBadRow === short) out = { ...out, evidence: out.evidence.map((e) => ({ ...e, owner_ref: "not-an-owner-ref" })) };
     if (out.evidence.length > tool.limits.max_rows) return errorBody(502, "rows_over_max_rows");
-    const body = { ok: true, status: out.evidence.length ? (out.coverage.truncated ? "partial" : "found") : "none_found", evidence: out.evidence, coverage: { ...out.coverage, as_of: new Date(nowMs).toISOString() } };
-    if (!bugs.leakFloat && !bugs.leakBodies && !bugs.leakProviderText && !bugs.leakForeign) {
+    const body = { ok: true, status: out.coverage.rows_dropped > 0 || (out.evidence.length && out.coverage.truncated) ? "partial" : out.evidence.length ? "found" : "none_found", evidence: out.evidence, coverage: { ...out.coverage, as_of: new Date(nowMs).toISOString() } };
+    if (!bugs.keepBadSenderName && !bugs.leakFloat && !bugs.leakBodies && !bugs.leakProviderText && !bugs.leakForeign) {
       const errors = validate(OUTPUT_SCHEMA, body);
       const float = findFloat(body);
       if (errors.length || float) return errorBody(502, "bad_adapter_result"); // the product's own self-check: a fault is 502, never partial data

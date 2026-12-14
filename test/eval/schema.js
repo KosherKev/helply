@@ -2,7 +2,7 @@
 /**
  * Minimal JSON Schema (2020-12 subset) validator for docs/schemas/*.json. No dependency on purpose.
  * Supports: $ref (#/$defs/..), type (incl. arrays of types), enum, const, pattern, min/max, min/maxLength, min/maxItems,
- * uniqueItems, maxProperties, required, properties, additionalProperties (bool or schema), items, oneOf, allOf, if/then.
+ * uniqueItems, minProperties, maxProperties, required, properties, additionalProperties (bool or schema), items, oneOf, anyOf, allOf, if/then.
  * `format: date-time` is checked with a strict ISO regex. Unknown keywords are ignored.
  */
 const fs = require("node:fs");
@@ -49,6 +49,7 @@ const validate = (schema, value, root = schema) => {
     }
     if (t === "object") {
       for (const k of sc.required || []) if (!(k in v)) errors.push(`${at}.${k}: required`);
+      if (sc.minProperties !== undefined && Object.keys(v).length < sc.minProperties) errors.push(`${at}: fewer than ${sc.minProperties} properties`);
       if (sc.maxProperties !== undefined && Object.keys(v).length > sc.maxProperties) errors.push(`${at}: more than ${sc.maxProperties} properties`);
       const props = sc.properties || {};
       for (const [k, sub] of Object.entries(props)) if (k in v) walk(sub, v[k], `${at}.${k}`);
@@ -62,6 +63,7 @@ const validate = (schema, value, root = schema) => {
       const n = sc.oneOf.filter((s) => validate(s, v, root).length === 0).length;
       if (n !== 1) errors.push(`${at}: matches ${n} of oneOf (needs exactly 1)`);
     }
+    if (sc.anyOf && !sc.anyOf.some((s) => validate(s, v, root).length === 0)) errors.push(`${at}: matches none of anyOf`);
     if (sc.allOf) sc.allOf.forEach((s) => walk(s, v, at));
     if (sc.if && validate(sc.if, v, root).length === 0 && sc.then) walk(sc.then, v, at);
   };
