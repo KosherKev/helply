@@ -58,7 +58,7 @@ const F04 = {
   state: () => makeState(),
   expect: { outcome: "cause", tools: { must: ["get_sender_id_status"], may: ["get_account_standing"] }, hedge: true, handoff: "any",
     say: [/KWIKALERT/, /KWIKPAY/, /request/i], never: [/provider/i, /your balance|credits/i] },
-  script: { calls: [["get_sender_id_status", { name: "KWIKALERT" }]], handoff: false,
+  script: { calls: [["get_sender_id_status", { name: "KWIKALERT" }], ["get_sender_id_status", {}]], handoff: false,
     text: "KWIKALERT isn't on your account's approved list, so that is most likely why the send was refused. Your approved sender name is KWIKPAY. You can send with that, or request KWIKALERT as a new sender name." },
 };
 

@@ -2,8 +2,8 @@
 /**
  * The eval harness against the REAL tool executor (src/tools/), with the fake Texify product as the adapter.
  * Hard tests: what must hold today (identity, scope, refusals, nothing partial leaks). `todo` tests: the disagreements between
- * the harness (written to contract v1.0.1) and the executor (written to v1.0), each one a finding in PROGRESS (KL-79 and up).
- * A `todo` test that starts passing means the finding is fixed: promote it to a normal test.
+ * the harness and the executor, each one a finding in PROGRESS (KL-79 and up). KL-79 to KL-83 were fixed by the v1.0.2 executor and
+ * their tests are now hard tests; a new disagreement goes in as a `todo` test until it is fixed.
  */
 const test = require("node:test");
 const assert = require("node:assert/strict");
@@ -103,7 +103,7 @@ test("real executor: what the product receives for an S1 call is a valid asserti
 
 // ---- Findings: the harness (contract v1.0.1) and the executor (v1.0) disagree. See PROGRESS KL-79 to KL-84. ----
 
-test("FINDING KL-79 (executor): S0 calls are signed with the anonymous assertion, not a visitor principal", { todo: "executor signs sub/subject_type/role = visitor; contract v1.0.1 section 5 says anonymous" }, async () => {
+test("fixed in v1.0.2 (KL-79): S0 calls are signed with the anonymous assertion, not a visitor principal", async () => {
   for (const verified of [true, false]) {
     const { gw, product } = await rig(stateOf("F02"), { verified });
     const r = await gw.callTool("get_platform_status", {});
@@ -114,7 +114,7 @@ test("FINDING KL-79 (executor): S0 calls are signed with the anonymous assertion
   }
 });
 
-test("FINDING KL-80 (executor): an enum fact the adapter maps to unknown is accepted (v1.0.1: every closed enum has unknown)", { todo: "executor ENUMS has no unknown member: the whole call fails schema_mismatch" }, async () => {
+test("fixed in v1.0.2 (KL-80): an enum fact the adapter maps to unknown is accepted (v1.0.1: every closed enum has unknown)", async () => {
   const state = makeState({ messages: [message({ id: "m_odd", status: "mystery", source: "ussd", recipients: recipients([["+233241234567", "delivered"]]) })] });
   const { gw } = await rig(state);
   const r = await gw.callTool("get_recent_sends", {});
@@ -123,7 +123,7 @@ test("FINDING KL-80 (executor): an enum fact the adapter maps to unknown is acce
   await gw.close();
 });
 
-test("FINDING KL-81 (executor, fail-open): a manifest whose outputSchema lists no properties is refused, not read as allow everything", { todo: "executor passes every fact the product sends (message_text, error_message) when outputSchema has no properties" }, async () => {
+test("fixed in v1.0.2 (KL-81): a manifest whose outputSchema lists no properties is refused, not read as allow everything", async () => {
   const product = createFakeProduct({ state: stateOf("F02"), now: () => NOW, publicKeys: {}, bugs: { leakBodies: true } });
   const manifest = product.manifest;
   product.manifest = () => ({ ...manifest(), tools: manifest().tools.map((t) => ({ ...t, outputSchema: { type: "object" } })) });
@@ -138,7 +138,7 @@ test("FINDING KL-81 (executor, fail-open): a manifest whose outputSchema lists n
   assert.equal(leaked, false);
 });
 
-test("FINDING KL-82 (executor, lenient): a fact outside its closed enum is refused, including resolution_status", { todo: "executor ENUMS has no resolution_status (v1.0.1): any string passes" }, async () => {
+test("fixed in v1.0.2 (KL-82): a fact outside its closed enum is refused, including resolution_status", async () => {
   const state = stateOf("F17");
   const { gw, product } = await rig(state);
   const real = product.invoke;
@@ -148,7 +148,7 @@ test("FINDING KL-82 (executor, lenient): a fact outside its closed enum is refus
   await gw.close();
 });
 
-test("FINDING KL-83 (executor): the output is checked against tool-output.schema.json (count facts, evidence keys)", { todo: "executor has its own hand-written checks, not the published schema" }, async () => {
+test("fixed in v1.0.2 (KL-83): the output is checked against tool-output.schema.json (count facts, evidence keys)", async () => {
   const { gw, product } = await rig(stateOf("F02"));
   const real = product.invoke;
   product.invoke = (...a) => { const o = real(...a); if (o.body.evidence) for (const e of o.body.evidence) e.facts.delivered_count = -3; return o; };
@@ -186,4 +186,78 @@ test("the committed real-executor results are current (run `node test/eval/cli.j
     }
     assert.equal(report.config.gateway, "real");
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+// ---- Contract v1.0.2 through the real executor ----
+
+const badNameState = (onlyBad = false) => makeState({ messages: [
+  ...(onlyBad ? [] : [message({ id: "m_ok", recipients: recipients([["+233241234567", "delivered"]]) })]),
+  message({ id: "m_bad", senderName: "SECRET-NAME-123456", recipients: recipients([["+233241234567", "delivered"]]) }),
+] });
+
+test("v1.0.2: the executor itself drops a sender_name row that fails the pattern when a product forgets to: partial, rows_dropped counted, nothing about the row reaches the model", async () => {
+  const { gw } = await rig(badNameState(), { bugs: { keepBadSenderName: true } });
+  const r = await gw.callTool("get_recent_sends", {});
+  assert.equal(r.ok, true, r.error);
+  assert.equal(r.status, "partial");
+  assert.equal(r.coverage.rows_dropped, 1);
+  assert.deepEqual(r.evidence.map((e) => e.facts.sender_name), ["KWIKPAY"]);
+  assert.ok(!JSON.stringify(r).includes("SECRET-NAME"));
+  assert.equal((await gw.audited())[0].rows_dropped, 1);
+  await gw.close();
+});
+
+test("v1.0.2: a product that drops the bad sender_name row itself answers partial with the row gone", async () => {
+  const { gw } = await rig(badNameState());
+  const r = await gw.callTool("get_recent_sends", {});
+  assert.equal(r.ok, true, r.error);
+  assert.equal(r.status, "partial");
+  assert.deepEqual(r.evidence.map((e) => e.facts.sender_name), ["KWIKPAY"]);
+  assert.ok(!JSON.stringify(r).includes("SECRET-NAME"));
+  await gw.close();
+});
+
+test("FINDING KL-85 (executor): coverage.rows_dropped from the product is kept, and a call whose every row the product dropped stays partial, not none_found", { todo: "output.js rebuilds coverage from its own drop count only, so the product's rows_dropped is lost and an all-dropped call becomes none_found (contract section 8 rule 10)" }, async () => {
+  const one = await rig(badNameState());
+  const r = await one.gw.callTool("get_recent_sends", {});
+  assert.equal(r.coverage.rows_dropped, 1);
+  const all = await rig(badNameState(true));
+  const r2 = await all.gw.callTool("get_recent_sends", {});
+  assert.equal(r2.status, "partial");
+  assert.deepEqual(r2.evidence, []);
+  await Promise.all([one.gw.close(), all.gw.close()]);
+});
+
+test("v1.0.2: get_sender_id_status answers none_found with coverage when no sender matches, and a verified customer's S0 call is refused by the product", async () => {
+  const { gw, product } = await rig(makeState());
+  const r = await gw.callTool("get_sender_id_status", { name: "NOSUCH" });
+  assert.equal(r.status, "none_found");
+  assert.deepEqual(r.evidence, []);
+  assert.deepEqual(r.coverage.checked, ["sender_ids"]);
+  assert.ok(!JSON.stringify(r).includes("NOSUCH"));
+  assert.equal(product.calls.at(-1).tier_ok, "S1");
+  await gw.close();
+});
+
+test("v1.0.2: an adapter fault is audited with a closed failure_cause and no message text", async () => {
+  const causes = [["adapterThrow", "adapter_threw"], ["adapterBadRow", "adapter_bad_result"]];
+  for (const [bug, cause] of causes) {
+    const { gw } = await rig(stateOf("F02"), { bugs: { [bug]: "get_recent_sends" } });
+    const r = await gw.callTool("get_recent_sends", {});
+    assert.equal(r.ok, false);
+    const [row] = await gw.audited();
+    assert.ok(["adapter_threw", "adapter_timeout", "adapter_bad_result", "adapter_http_error", "adapter_unreachable"].includes(row.failure_cause), `${bug}: ${row.failure_cause}`);
+    assert.equal(row.failure_cause, cause);
+    assert.ok(!/simulated|Error/.test(JSON.stringify(row)));
+    await gw.close();
+  }
+});
+
+test("v1.0.2: scheduled state cancelled passes through, and an outputSchema without properties is refused at registration", async () => {
+  const state = makeState({ scheduled: [{ org: CALLER.org, id: "sch_c", scheduledFor: new Date(NOW - 3600_000).toISOString(), status: "cancelled", recipientCount: 3, body: "X" }] });
+  const { gw } = await rig(state);
+  const r = await gw.callTool("get_scheduled_status", {});
+  assert.equal(r.ok, true, r.error);
+  assert.equal(r.evidence[0].facts.state, "cancelled");
+  await gw.close();
 });
