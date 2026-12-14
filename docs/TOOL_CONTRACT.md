@@ -1,7 +1,12 @@
-# Helply diagnostic tool contract (v1.0.1, 2026-12-13)
+# Helply diagnostic tool contract (v1.0.2, 2026-12-14)
 
 ## Changelog
 
+- **v1.0.2** (2026-12-14, clarifications from the executor and package reviews; the wire `contract_version` stays `"1.0"`).
+  - Identity: S0 tools accept only the anonymous assertion; `anonymous` in any of `sub`, `subject_type`, `role` on a real principal is refused (section 5).
+  - Check order and `jti` consumption pinned (section 5). Manifest `outputSchema.properties` is required and non-empty (section 3). Audit gets a closed failure-cause enum (section 11).
+  - Outputs: a missing or null required enum is a 502; scheduled `state` gains `cancelled`; `sender_name` rows that fail the pattern are dropped and the call is `partial`; `get_sender_id_status` answers `none_found` with coverage; masked recipients pass through; the contract test kit cannot prove scoping (sections 6, 8, 9, 13).
+  - New section 16: open questions for Kevin.
 - **v1.0.1** (2026-12-13, clarifications after building `@bevingh/helply-tools` 0.1.0 and the Helply executor; no tool or wire-shape change except where listed). The wire value `contract_version` stays `"1.0"`: patch releases do not change it.
   - S0 calls carry an anonymous assertion and no owner re-check (section 5, 6, 7).
   - `owner_ref` is pinned exactly, with a worked test vector (section 6).
@@ -54,7 +59,7 @@ Invariant 2 was reworded in `CLAUDE.md` (see that file for the exact text): the 
     "tier": "S1",
     "tags": ["sms", "delivery"],
     "inputSchema": { "type": "object", "additionalProperties": false, "properties": { "window_hours": { "type": "integer", "minimum": 1, "maximum": 72 } } },
-    "outputSchema": { "type": "object" },
+    "outputSchema": { "type": "object", "properties": { "status": { "type": "string" } } },
     "limits": { "max_rows": 10, "max_window_hours": 72, "timeout_ms": 4000 }
   }]
 }
@@ -64,6 +69,7 @@ Invariant 2 was reworded in `CLAUDE.md` (see that file for the exact text): the 
 - `description` is written for the model and is part of the product's code review. `when_not_to_use` is included in the prompt.
 - The manifest is **pinned** per workspace: Helply stores its hash and refuses a tool whose manifest changed until an admin re-approves. A product cannot silently widen a tool.
 - A Helply admin enables tools per workspace (default off). The set of enabled, pinned tools is the registry. Enabling a product's tools also registers that workspace's signing key with the product (section 5).
+- **`outputSchema.properties` is required and non-empty (v1.0.2).** A manifest whose `outputSchema.properties` is missing or empty is refused at registration. `properties` is the list of fact names the tool may return, and the output filter passes **only declared facts**: an undeclared fact is dropped, on the product side and again by Helply.
 - `family` names one of the families in section 9. `tier` is S0 to S3 (section 7).
 
 ## 4. Inputs: rules
@@ -93,7 +99,15 @@ Helply's own token must therefore carry `subject_type` and `role` next to the cu
 
 **S0 calls (v1.0.1).** An S0 tool needs no verified customer, but the claims have no optional fields. Helply's executor therefore signs, for **every** S0 call (verified customer or not, so S0 never carries a customer id), an anonymous assertion: `sub = "anonymous"`, `subject_type = "anonymous"`, `role = "anonymous"`, `session_iat = iat`, `tier_ok = "S0"`. The product refuses an anonymous assertion for any tool above S0.
 
+**Anonymous means anonymous (v1.0.2).**
+- An **S0 tool accepts only the anonymous form** (`sub`, `subject_type` and `role` all `"anonymous"`, `tier_ok = "S0"`). A verified-customer assertion on an S0 call is refused (HTTP 403 problem document).
+- The word `anonymous` is reserved. A customer token, or an assertion, with `sub`, `subject_type` or `role` equal to `anonymous` (compared case-insensitively after trimming) on a principal that is not the anonymous one is refused: HTTP 401 at the product's verification step, and `step_up_required` inside Helply's executor (no assertion is signed). So are mixed forms (some of the three `anonymous`, others not).
+
 The product (through the package) **must**: verify the EdDSA signature against the public key registered for that `kid`, verify `iss` and `aud`, reject expired or replayed `jti` (pluggable replay store), check `tool` and `args_sha256` match the request, map `sub` plus `subject_type` to its own principal **and that principal's organisation** (Texify wallets, sender IDs and messages hang off the organisation), refuse a call whose tool tier is above `tier_ok`, and take scope from the assertion only. Clock tolerance: an `iat` up to **5 seconds in the future** is accepted (clock skew); `exp` is strict (no grace). The model never sees the assertion.
+
+### Order of checks and `jti` consumption (v1.0.2)
+
+A malformed request must not burn a valid assertion, so `jti` is consumed late. Helply's executor runs, in order: (1) refuse S3; (2) circuit breaker; (3) tier gate (identity complete, no reserved `anonymous` on a real principal, S2 age); (4) argument validation (reject, never trim); (5) per-round, per-conversation and per-customer budgets; (6) load the signing key; (7) sign the assertion and call. The product then runs, in order: (1) service credential; (2) JWT signature, `kid`, `iss`, `aud`, `iat` skew, `exp`; (3) anonymous-form rules above; (4) tool exists and `tool` claim equals the path; (5) raw body float scan and `args` validation against `inputSchema` (400); (6) `args_sha256` match; (7) tool tier not above `tier_ok`, and S0 only anonymous, S2 freshness from `session_iat`; (8) **consume `jti`** (a repeat is a 401 replay); (9) run the adapter. A request that fails any of steps 1 to 7 leaves `jti` unconsumed; it is still safe because the assertion lives at most 60 seconds and is bound to the exact args by `args_sha256`.
 
 ### Signing keys
 
@@ -216,7 +230,7 @@ On the Helply side, timeout, non-2xx, schema mismatch, floats in output, bad sig
 
 ## 11. Audit
 
-Helply writes an audit row per call: conversation id, tool, tier, `args_sha256`, result status, row count, rows dropped, latency, refusal reason (including `step_up_required`), model request id, `kid`. **No result bodies.** The product writes its own audit with `jti`, so the two logs reconcile. Audit is append-only and retained under the same policy as the existing audit log. Per-conversation budgets: max 3 calls per round, 3 rounds, 8 total; per-customer 30 calls per hour.
+Helply writes an audit row per call: conversation id, tool, tier, `args_sha256`, result status, row count, rows dropped, latency, refusal reason (including `step_up_required`), model request id, `kid`. When an adapter call fails the row carries a **`failure_cause`** from a closed enum: `adapter_threw`, `adapter_timeout`, `adapter_bad_result`, `adapter_http_error`, `adapter_unreachable`. No message text, no exception text, no result bodies. When rows are dropped for a bad `sender_name` the product's audit notes the **count** of dropped rows. **No result bodies.** The product writes its own audit with `jti`, so the two logs reconcile. Audit is append-only and retained under the same policy as the existing audit log. Per-conversation budgets: max 3 calls per round, 3 rounds, 8 total; per-customer 30 calls per hour.
 
 ## 12. Data protection (Ghana)
 
