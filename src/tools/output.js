@@ -97,6 +97,9 @@ const processResponse = (res, ctx) => {
   if (doc.status === "none_found" && doc.evidence.length) return { ok: false, reason: "schema_mismatch" };
   const c = doc.coverage;
   if (!c || typeof c !== "object" || !Array.isArray(c.checked) || !c.checked.length || c.checked.length > 8 || !c.checked.every((x) => typeof x === "string" && /^[a-z][a-z0-9_]{1,31}$/.test(x)) || !Number.isInteger(c.rows_seen) || c.rows_seen < 0 || typeof c.truncated !== "boolean") return { ok: false, reason: "schema_mismatch" };
+  // rows_dropped is a count the product may report for rows it dropped itself (contract section 8 rule 10): a non-negative integer or the call fails.
+  if (c.rows_dropped !== undefined && !(Number.isInteger(c.rows_dropped) && c.rows_dropped >= 0 && c.rows_dropped <= 1000)) return { ok: false, reason: "schema_mismatch" };
+  const productDropped = c.rows_dropped || 0;
   if (c.window_hours !== undefined && !(Number.isInteger(c.window_hours) && c.window_hours >= 1 && c.window_hours <= 720)) return { ok: false, reason: "schema_mismatch" };
   if (doc.evidence.length > Math.min(50, tool.limits.max_rows)) return { ok: false, reason: "too_many_rows" };
 
@@ -135,12 +138,13 @@ const processResponse = (res, ctx) => {
 
   let status = doc.status;
   if (status === "found" && evidence.length === 0) status = "none_found"; // every row was foreign: same answer as a missing one
-  if (status === "partial" && evidence.length === 0 && !badName) status = "none_found";
-  if (badName && status !== "error") status = "partial"; // rows were dropped for a bad sender_name: the answer is incomplete
+  const droppedForContent = badName + productDropped; // rows dropped for what they contain (not for who owns them)
+  if (status === "partial" && evidence.length === 0 && !droppedForContent) status = "none_found";
+  if (droppedForContent && status !== "error") status = "partial"; // rows were dropped: the answer is incomplete, even when none is left
   return {
     ok: true, status, evidence, internal, rowsDropped: dropped + badName, rowsReturned: evidence.length,
     // Built from the request alone once rows were dropped, so a foreign row cannot change what the customer path sees.
-    coverage: { checked: c.checked, ...(c.window_hours !== undefined ? { window_hours: c.window_hours } : {}), rows_seen: evidence.length, ...(badName ? { rows_dropped: badName } : {}), truncated: dropped ? false : c.truncated, ...(typeof c.as_of === "string" ? { as_of: c.as_of } : {}) },
+    coverage: { checked: c.checked, ...(c.window_hours !== undefined ? { window_hours: c.window_hours } : {}), rows_seen: evidence.length, ...(droppedForContent ? { rows_dropped: droppedForContent } : {}), truncated: dropped ? false : c.truncated, ...(typeof c.as_of === "string" ? { as_of: c.as_of } : {}) },
     audienceNote: typeof doc.audience_note === "string" ? redact(doc.audience_note.slice(0, 200)) : undefined,
   };
 };

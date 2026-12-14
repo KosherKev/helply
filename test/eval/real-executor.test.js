@@ -217,7 +217,7 @@ test("v1.0.2: a product that drops the bad sender_name row itself answers partia
   await gw.close();
 });
 
-test("FINDING KL-85 (executor): coverage.rows_dropped from the product is kept, and a call whose every row the product dropped stays partial, not none_found", { todo: "output.js rebuilds coverage from its own drop count only, so the product's rows_dropped is lost and an all-dropped call becomes none_found (contract section 8 rule 10)" }, async () => {
+test("KL-85 (executor, fixed): coverage.rows_dropped from the product is kept, and a call whose every row the product dropped stays partial, not none_found", async () => {
   const one = await rig(badNameState());
   const r = await one.gw.callTool("get_recent_sends", {});
   assert.equal(r.coverage.rows_dropped, 1);

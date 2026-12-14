@@ -803,3 +803,38 @@ test("v1.0.2 enums: scheduled state accepts cancelled, and still refuses a made-
     assert.equal(bad.refusal, "schema_mismatch");
   } finally { await s.close(); }
 });
+
+test("KL-85: the product's coverage.rows_dropped is kept and added to the executor's own count; an all-dropped partial stays partial", async () => {
+  const s = await ready();
+  try {
+    const id = identityFor(s.clock);
+    const cov = (extra) => ({ checked: ["sms_messages"], window_hours: 24, rows_seen: 0, truncated: false, ...extra });
+    // the product dropped 2 rows itself and returned one
+    s.fake.state.handler = (c) => ({ ok: true, status: "partial", evidence: [row("m1", s.fake.ownerFor(c), { status: "failed", sender_name: "ACME" }), row("m2", s.fake.ownerFor(c), { status: "failed", sender_name: "<bad>" })], coverage: cov({ rows_seen: 3, rows_dropped: 2 }) });
+    const [a] = await s.run([{ tool: "texify.get_recent_sends", args: {} }], { identity: id });
+    assert.equal(a.status, "partial");
+    assert.equal(a.coverage.rows_dropped, 3, "2 from the product plus 1 the executor dropped for a bad sender_name");
+    // the product dropped every row: stays partial, not none_found
+    s.clock.advance(61_000);
+    s.fake.state.handler = () => ({ ok: true, status: "partial", evidence: [], coverage: cov({ rows_dropped: 4 }) });
+    const [b] = await s.run([{ tool: "texify.get_recent_sends", args: {} }], { identity: id, conv: "c_all" });
+    assert.equal(b.status, "partial");
+    assert.deepEqual(b.evidence, []);
+    assert.equal(b.coverage.rows_dropped, 4);
+    // no drops at all: an empty partial still reads as none_found (unchanged)
+    s.clock.advance(61_000);
+    s.fake.state.handler = () => ({ ok: true, status: "partial", evidence: [], coverage: cov() });
+    const [c] = await s.run([{ tool: "texify.get_recent_sends", args: {} }], { identity: id, conv: "c_none" });
+    assert.equal(c.status, "none_found");
+    assert.equal(c.coverage.rows_dropped, undefined);
+    // a rows_dropped that is not a non-negative integer fails the call with no data
+    for (const bad of [-1, 1.5, "2", null, 1e9]) {
+      s.clock.advance(61_000);
+      s.fake.state.raw = null;
+      s.fake.state.handler = () => ({ ok: true, status: "partial", evidence: [], coverage: cov({ rows_dropped: bad }) });
+      const [r] = await s.run([{ tool: "texify.get_recent_sends", args: {} }], { identity: id, conv: `c_bad_${String(bad)}` });
+      assert.equal(r.status, "error", String(bad));
+      assert.deepEqual(r.evidence, []);
+    }
+  } finally { await s.close(); }
+});
