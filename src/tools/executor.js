@@ -36,20 +36,21 @@ const createExecutor = ({ driver, registry, keyring, fetchImpl = fetch, now = ()
   };
 
   const audit = (row) => driver.run(
-    "INSERT INTO tool_audit (id, workspace_id, conversation_id, customer_ref, tool, tier, round, args_sha256, status, refusal, rows_returned, rows_dropped, latency_ms, request_id, kid, jti, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-    [newId("tca"), row.ws, row.conv || null, row.customerRef || null, row.tool, row.tier || null, row.round, row.argsSha || null, row.status, row.refusal || null, row.rowsReturned || 0, row.rowsDropped || 0, row.latencyMs ?? null, row.requestId || null, row.kid || null, row.jti || null, iso()]
+    "INSERT INTO tool_audit (id, workspace_id, conversation_id, customer_ref, tool, tier, round, args_sha256, status, refusal, rows_returned, rows_dropped, latency_ms, request_id, kid, jti, failure_cause, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+    [newId("tca"), row.ws, row.conv || null, row.customerRef || null, row.tool, row.tier || null, row.round, row.argsSha || null, row.status, row.refusal || null, row.rowsReturned || 0, row.rowsDropped || 0, row.latencyMs ?? null, row.requestId || null, row.kid || null, row.jti || null, row.failureCause || null, iso()]
   );
 
+  const isAnon = (v) => typeof v === "string" && v.trim().toLowerCase() === "anonymous";
   const refused = (refusal, detail) => ({ status: "refused", refusal, ...(detail ? { detail } : {}), evidence: [], internal: [] });
 
   /** What the verified token allows. No complete identity means no customer data at all. */
   const principalOf = (identity) => {
     const c = identity && identity.ok ? identity.claims : null;
-    if (!c || !c.userId || !c.subjectType || !c.role || c.userId === "anonymous" || c.subjectType === "anonymous" || c.role === "anonymous" || !Number.isInteger(c.iat)) return null; // "anonymous" is reserved for S0 (contract section 5)
+    if (!c || !c.userId || !c.subjectType || !c.role || isAnon(c.userId) || isAnon(c.subjectType) || isAnon(c.role) || !Number.isInteger(c.iat)) return null; // "anonymous" is reserved for S0 (contract section 5)
     return c;
   };
 
-  const callOne = async ({ ws, conv, identity, requestId, round }, { tool: name, args }) => {
+  const callOne = async ({ ws, conv, identity, requestId, round, bud }, { tool: name, args }) => {
     const principal = principalOf(identity);
     const customerRef = principal ? sha(principal.userId) : null;
     const base = { ws, conv, customerRef, tool: String(name).slice(0, 100), round, requestId };
@@ -73,6 +74,9 @@ const createExecutor = ({ driver, registry, keyring, fetchImpl = fetch, now = ()
     const w = reg.tool.limits.max_window_hours;
     if (w !== undefined && cleanArgs.window_hours !== undefined && cleanArgs.window_hours > w) return done(refused("invalid_arguments", ["args.window_hours: above this tool's window limit"]), b2);
 
+    // Budgets come after argument validation (contract section 5 order): a malformed call never spends a slot it did not use.
+    if (bud && (round > L.rounds || bud.inRound >= L.perRound || bud.total >= L.perConversation || (principal && bud.hour >= L.perCustomerPerHour))) return done(refused("budget_exceeded"), b2);
+
     const key = await keyring.signingKey(ws);
     if (!key) return done(refused("no_signing_key"), b2);
 
@@ -86,6 +90,7 @@ const createExecutor = ({ driver, registry, keyring, fetchImpl = fetch, now = ()
 
     let res = null;
     let last = null;
+    let netCause = "adapter_unreachable";
     for (let attempt = 0; attempt < 2 && !res; attempt += 1) { // one retry, on a timeout or network failure only
       const a = keyring.signAssertion(key, { product: reg.product, ...subject, ws, conv, tool: reg.tool.name, args: cleanArgs, tierOk: tier });
       last = a;
@@ -97,10 +102,14 @@ const createExecutor = ({ driver, registry, keyring, fetchImpl = fetch, now = ()
         });
         const text = await r.text();
         res = { status: r.status, text: text.length > L.maxBodyChars ? "" : text };
-      } catch { /* timeout or network error: try once more */ }
+      } catch (e) { netCause = e && e.name === "TimeoutError" ? "adapter_timeout" : "adapter_unreachable"; /* try once more */ }
     }
     const meta = { ...b2, argsSha, kid: key.kid, jti: last && last.jti, latencyMs: now() - started };
-    const fail = async (reason, extra = {}) => { await breakerError(ws, reg.product); return done({ status: "error", refusal: reason, evidence: [], internal: [] }, { ...meta, ...extra }); };
+    // failure_cause: a closed enum, never message or exception text (contract section 11).
+    const causeOf = (reason) => (reason === "product_unreachable" ? netCause
+      : reason === "product_http_error" ? (res && res.status === 502 ? "adapter_bad_result" : res && res.status === 500 ? "adapter_threw" : "adapter_http_error")
+      : "adapter_bad_result");
+    const fail = async (reason, extra = {}) => { await breakerError(ws, reg.product); return done({ status: "error", refusal: reason, evidence: [], internal: [] }, { ...meta, failureCause: causeOf(reason), ...extra }); };
     if (!res) return fail("product_unreachable");
 
     const out = processResponse(res, { tool: reg.tool, tier, conv, expectedOwnerRef });
@@ -116,20 +125,14 @@ const createExecutor = ({ driver, registry, keyring, fetchImpl = fetch, now = ()
     const principal = principalOf(identity);
     const used = await driver.get("SELECT COUNT(*) AS n, COALESCE(MAX(round), 0) AS r FROM tool_audit WHERE workspace_id = ? AND conversation_id = ? AND (refusal IS NULL OR refusal <> 'budget_exceeded')", [ws, conv]);
     const round = Number(used.r) + 1;
-    let total = Number(used.n);
-    let hour = principal ? Number((await driver.get("SELECT COUNT(*) AS n FROM tool_audit WHERE workspace_id = ? AND customer_ref = ? AND created_at >= ? AND (refusal IS NULL OR refusal <> 'budget_exceeded')", [ws, sha(principal.userId), new Date(now() - 3600_000).toISOString()])).n) : 0;
+    const total = Number(used.n);
+    const hour = principal ? Number((await driver.get("SELECT COUNT(*) AS n FROM tool_audit WHERE workspace_id = ? AND customer_ref = ? AND created_at >= ? AND (refusal IS NULL OR refusal <> 'budget_exceeded')", [ws, sha(principal.userId), new Date(now() - 3600_000).toISOString()])).n) : 0;
     const results = [];
-    let inRound = 0;
+    const bud = { inRound: 0, total, hour };
     for (const c of calls) {
-      const over = round > L.rounds || inRound >= L.perRound || total >= L.perConversation || (principal && hour >= L.perCustomerPerHour);
-      if (over) {
-        const base = { ws, conv, customerRef: principal ? sha(principal.userId) : null, tool: String(c && c.tool).slice(0, 100), round, requestId };
-        await audit({ ...base, status: "refused", refusal: "budget_exceeded" });
-        results.push({ tool: base.tool, ...refused("budget_exceeded") });
-        continue;
-      }
-      inRound += 1; total += 1; hour += 1;
-      results.push(await callOne({ ws, conv, identity, requestId, round }, c || {}));
+      const r = await callOne({ ws, conv, identity, requestId, round, bud }, c || {});
+      if (r.refusal !== "budget_exceeded") { bud.inRound += 1; bud.total += 1; bud.hour += 1; } // every audited call counts, refused ones included
+      results.push(r);
     }
     return results;
   };

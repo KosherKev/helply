@@ -482,7 +482,7 @@ test("output: floats (including 1.0), values outside the closed enums, oversize 
 test("output: redact.js runs over tool facts before anything else sees them", async () => {
   const s = await ready();
   try {
-    s.fake.state.handler = (c) => found([row("m1", s.fake.ownerFor(c), { status: "failed", sender_name: "Ama ama@example.com 0244123456", api_token: "abc123def456" })]);
+    s.fake.state.handler = (c) => found([row("m1", s.fake.ownerFor(c), { status: "failed", since: "Ama ama@example.com 0244123456", api_token: "abc123def456" })]);
     const [r] = await s.run([{ tool: "texify.get_recent_sends", args: {} }], { identity: identityFor(s.clock) });
     const facts = JSON.stringify(r.evidence[0].facts);
     assert.ok(!facts.includes("ama@example.com") && !facts.includes("0244123456") && !facts.includes("abc123def456"), facts);
@@ -602,7 +602,7 @@ test("budgets: 3 calls per round, 3 rounds, 8 per conversation, 30 per customer 
 test("audit: one row per call including refusals, with hashes and counts and NO result bodies or raw ids", async () => {
   const s = await ready();
   try {
-    s.fake.state.handler = (c) => found([row("m1", s.fake.ownerFor(c), { status: "failed", failure_class: "provider_balance", sender_name: "UNIQUEFACTVALUE" })]);
+    s.fake.state.handler = (c) => found([row("m1", s.fake.ownerFor(c), { status: "failed", failure_class: "provider_balance", sender_name: "UNIQFACT77" })]);
     const id = identityFor(s.clock, { sub: "cust_audit_id" });
     await s.run([{ tool: "texify.get_recent_sends", args: { recipient_last4: "7777" } }, { tool: "texify.get_recent_sends", args: { bad: 1 } }, { tool: "texify.nope", args: {} }], { identity: id, conv: "c_aud" });
     const rows = await s.audit();
@@ -617,8 +617,8 @@ test("audit: one row per call including refusals, with hashes and counts and NO 
     assert.equal(bad.refusal, "invalid_arguments");
     assert.equal(unknown.refusal, "tool_not_available");
     const dump = JSON.stringify(rows);
-    assert.ok(!dump.includes("UNIQUEFACTVALUE") && !dump.includes("provider_balance") && !dump.includes("7777") && !dump.includes("cust_audit_id"), "no bodies, no args, no raw customer id");
-    assert.deepEqual(Object.keys(ok).sort(), ["args_sha256", "conversation_id", "created_at", "customer_ref", "id", "jti", "kid", "latency_ms", "refusal", "request_id", "round", "rows_dropped", "rows_returned", "seq", "status", "tier", "tool", "workspace_id"]);
+    assert.ok(!dump.includes("UNIQFACT77") && !dump.includes("provider_balance") && !dump.includes("7777") && !dump.includes("cust_audit_id"), "no bodies, no args, no raw customer id");
+    assert.deepEqual(Object.keys(ok).sort(), ["args_sha256", "conversation_id", "created_at", "customer_ref", "failure_cause", "id", "jti", "kid", "latency_ms", "refusal", "request_id", "round", "rows_dropped", "rows_returned", "seq", "status", "tier", "tool", "workspace_id"]);
   } finally { await s.close(); }
 });
 
@@ -691,4 +691,115 @@ test("KL-83: negative or non-integer counts and floats for money fail the call; 
   assert.equal(typeof cleanFacts({ failure_class: "unknown" }, schema), "string");
   assert.equal(typeof cleanFacts({ status: null }, schema), "string");
   assert.deepEqual(cleanFacts({ status: "unknown" }, schema), [{ status: "unknown" }]);
+});
+
+// ── Contract v1.0.2 ────────────────────────────────────────────────────
+
+test("v1.0.2 check order: tier gate and argument validation run before budgets, and a refused call still counts", async () => {
+  const s = await ready();
+  try {
+    s.fake.state.handler = ownRows(s);
+    const id = identityFor(s.clock);
+    const good = { tool: "texify.get_recent_sends", args: {} };
+    const bad = { tool: "texify.get_recent_sends", args: { email: "a@b.c" } };
+    // fill the per-round budget (3), then a malformed 4th call reports its own fault, not the budget
+    const r = await s.run([good, good, good, bad, good], { identity: id, conv: "c_order" });
+    assert.deepEqual(r.map((x) => x.refusal || x.status), ["found", "found", "found", "invalid_arguments", "budget_exceeded"]);
+    // an unverified visitor on S1 over budget is told to sign in, not that the budget is spent
+    const [anon] = await s.run([good, good, good, good], { identity: null, conv: "c_order2" }).then((x) => x.slice(3));
+    assert.equal(anon.refusal, "step_up_required");
+    assert.equal(s.fake.calls.length, 3, "nothing malformed or unverified was fetched");
+  } finally { await s.close(); }
+});
+
+test("v1.0.2 product order: bad arguments are a 400 that leaves the jti unconsumed", async () => {
+  const s = await ready();
+  try {
+    const key = await s.tools.keyring.signingKey(WS);
+    const send = async (args, jwt) => s.fake.fetchImpl("https://texify.test/helply/v1/tools/texify.get_recent_sends", { method: "POST", headers: { Authorization: `Bearer ${s.fake.credential}`, "X-Helply-Assertion": jwt }, body: JSON.stringify({ args }) });
+    const claims = { product: "texify", sub: "cust_1", subjectType: "user", role: "owner", sessionIat: Math.floor(s.clock.t / 1000), ws: WS, conv: "c", tool: "texify.get_recent_sends", tierOk: "S1" };
+    const a = s.tools.keyring.signAssertion(key, { ...claims, args: { window_hours: 9999 } });
+    assert.equal((await send({ window_hours: 9999 }, a.jwt)).status, 400);
+    assert.equal(s.fake.seenJti.has(a.jti), false, "a malformed request does not burn the assertion");
+    const b = s.tools.keyring.signAssertion(key, { ...claims, args: {} });
+    s.fake.state.handler = () => found([]);
+    assert.equal((await send({}, b.jwt)).status, 200);
+    assert.equal((await send({}, b.jwt)).status, 401, "a valid one is consumed once");
+  } finally { await s.close(); }
+});
+
+test("v1.0.2 reserved word: anonymous in any form, trimmed and case-insensitive, never reaches a customer-scope tool", async () => {
+  const s = await ready();
+  try {
+    for (const bad of [{ sub: " ANONYMOUS " }, { subject_type: "anonymous" }, { role: "anonymous" }]) assert.equal(identityFor(s.clock, bad).reason, "anonymous_principal", JSON.stringify(bad));
+    for (const bad of [{ userId: " Anonymous" }, { subjectType: "ANONYMOUS" }, { role: "Anonymous " }, { userId: "anonymous", subjectType: "user" }]) {
+      const id = { ok: true, claims: { userId: "cust_1", subjectType: "user", role: "owner", iat: Math.floor(s.clock.t / 1000), ...bad } };
+      const [r] = await s.run([{ tool: "texify.get_recent_sends", args: {} }], { identity: id });
+      assert.equal(r.refusal, "step_up_required", JSON.stringify(bad));
+    }
+    assert.equal(s.fake.calls.length, 0);
+    // S0 never carries a customer assertion, even for a verified customer
+    s.fake.state.handler = () => found([row("p1", ownerRef({ ws: WS, subjectType: "platform", id: "platform" }), { sms_sending: "normal" })]);
+    await s.run([{ tool: "texify.get_platform_status", args: {} }], { identity: identityFor(s.clock), conv: "c_s0" });
+    assert.equal(s.fake.calls[0].claims.sub, "anonymous");
+  } finally { await s.close(); }
+});
+
+test("v1.0.2 audit: failure_cause is a closed enum and carries no message text", async () => {
+  const s = await ready();
+  try {
+    const id = identityFor(s.clock);
+    const run = async (label, setup) => { s.fake.state.raw = null; s.fake.state.status = 200; s.fake.state.netdown = false; s.fake.state.hang = 0; setup(); s.clock.advance(61_000); return s.run([{ tool: "texify.get_recent_sends", args: {} }], { identity: id, conv: `c_${label}` }); };
+    await run("timeout", () => { s.fake.state.hang = 2; });
+    await run("threw", () => { s.fake.state.raw = "boom: stack at /srv/app.js:12"; s.fake.state.status = 500; });
+    await run("bad", () => { s.fake.state.raw = "{}"; });
+    await run("http", () => { s.fake.state.raw = "{}"; s.fake.state.status = 503; });
+    await run("down", () => { s.fake.state.netdown = true; });
+    await run("bad502", () => { s.fake.state.raw = "{}"; s.fake.state.status = 502; });
+    const rows = await s.audit();
+    assert.deepEqual(rows.map((r) => r.failure_cause), ["adapter_timeout", "adapter_threw", "adapter_bad_result", "adapter_http_error", "adapter_unreachable", "adapter_bad_result"]);
+    assert.ok(!JSON.stringify(rows).match(/ECONNREFUSED|10\.0\.0\.5|stack at|boom/), "no exception or message text in the audit");
+    s.fake.state.netdown = false; s.fake.state.raw = null; s.fake.state.status = 200; s.clock.advance(61_000);
+    s.fake.state.handler = ownRows(s);
+    await s.run([{ tool: "texify.get_recent_sends", args: {} }], { identity: id, conv: "c_fine" });
+    assert.equal((await s.audit()).pop().failure_cause, null, "a good call has no cause");
+  } finally { await s.close(); }
+});
+
+test("v1.0.2 sender_name: a row whose name is not a sender id is dropped, the call is partial with a count", async () => {
+  const s = await ready();
+  try {
+    const id = identityFor(s.clock);
+    const mk = (c, names) => found(names.map((n, i) => row(`m${i}`, s.fake.ownerFor(c), { status: "failed", sender_name: n })));
+    s.fake.state.handler = (c) => mk(c, ["ACME", "Bad<script>", "WAYTOOLONGSENDER", "Ama Shop"]);
+    const [r] = await s.run([{ tool: "texify.get_recent_sends", args: {} }], { identity: id });
+    assert.equal(r.status, "partial");
+    assert.deepEqual(r.evidence.map((e) => e.facts.sender_name), ["ACME", "Ama Shop"]);
+    assert.equal(r.coverage.rows_dropped, 2);
+    assert.ok(!JSON.stringify(r).includes("script"));
+    s.clock.advance(61_000);
+    s.fake.state.handler = (c) => mk(c, ["<b>", "😀"]);
+    const [all] = await s.run([{ tool: "texify.get_recent_sends", args: {} }], { identity: id, conv: "c_all" });
+    assert.equal(all.status, "partial", "every row dropped is still partial, not none_found");
+    assert.deepEqual(all.evidence, []);
+    assert.equal(all.coverage.rows_dropped, 2);
+    s.fake.state.handler = (c) => mk(c, ["ACME"]);
+    const [ok] = await s.run([{ tool: "texify.get_recent_sends", args: {} }], { identity: id, conv: "c_ok" });
+    assert.equal(ok.status, "found");
+    assert.equal(ok.coverage.rows_dropped, undefined);
+  } finally { await s.close(); }
+});
+
+test("v1.0.2 enums: scheduled state accepts cancelled, and still refuses a made-up value", async () => {
+  const s = await ready();
+  try {
+    const id = identityFor(s.clock);
+    s.fake.state.handler = (c) => found([row("s1", s.fake.ownerFor(c), { state: "cancelled" })]);
+    const [ok] = await s.run([{ tool: "texify.get_recent_sends", args: {} }], { identity: id });
+    assert.equal(ok.evidence[0].facts.state, "cancelled");
+    s.clock.advance(61_000);
+    s.fake.state.handler = (c) => found([row("s1", s.fake.ownerFor(c), { state: "paused" })]);
+    const [bad] = await s.run([{ tool: "texify.get_recent_sends", args: {} }], { identity: id, conv: "c_state" });
+    assert.equal(bad.refusal, "schema_mismatch");
+  } finally { await s.close(); }
 });

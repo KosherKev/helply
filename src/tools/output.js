@@ -23,6 +23,7 @@ const ENUMS = {
 // Free-text provider fields never pass, even if a product lists them in its outputSchema.
 const FORBIDDEN_FACTS = new Set(["errormessage", "reviewnote", "providerresponse", "last_error", "lasterror", "gatewayresponse", "error_message", "review_note", "provider_response", "gateway_response"]);
 const COUNT_FACTS = new Set(["recipient_count", "delivered_count", "failed_count", "accepted_count", "queued_count", "expired_count"]);
+const SENDER_NAME = /^[A-Za-z0-9 ]{1,11}$/;
 const OWNER_REF = /^h1\.[A-Za-z0-9_-]{43}$/;
 const STATUSES = ["found", "none_found", "partial", "error"];
 
@@ -102,6 +103,7 @@ const processResponse = (res, ctx) => {
   const evidence = [];
   const internal = [];
   let dropped = 0;
+  let badName = 0;
   for (const row of doc.evidence) {
     if (!row || typeof row !== "object" || typeof row.id !== "string" || !/^[A-Za-z0-9_-]{1,64}$/.test(row.id) || typeof row.kind !== "string" || !/^[a-z][a-z0-9_]{1,31}$/.test(row.kind) || typeof row.observed_at !== "string" || Number.isNaN(Date.parse(row.observed_at))) return { ok: false, reason: "schema_mismatch" };
     for (const k of ["age_minutes", "expected_delay_minutes"]) if (row[k] !== undefined && row[k] !== null && !(Number.isInteger(row[k]) && row[k] >= 0)) return { ok: false, reason: "schema_mismatch" };
@@ -111,6 +113,8 @@ const processResponse = (res, ctx) => {
       dropped += 1; continue;
     }
     if (tier !== "S0" && row.owner_ref !== expectedOwnerRef) { dropped += 1; continue; }
+    // A sender name that is not a plausible sender id drops the row, never the call (contract section 8 rule 10); only the count is kept.
+    if (row.facts && typeof row.facts === "object" && ["sender_name", "name"].some((k) => row.facts[k] !== undefined && row.facts[k] !== null && !(typeof row.facts[k] === "string" && SENDER_NAME.test(row.facts[k])))) { badName += 1; continue; }
     const f = cleanFacts(row.facts, tool.outputSchema);
     if (typeof f === "string") return { ok: false, reason: "schema_mismatch", detail: f };
     const id = eventId({ conv, tool: tool.name, productId: row.id });
@@ -131,11 +135,12 @@ const processResponse = (res, ctx) => {
 
   let status = doc.status;
   if (status === "found" && evidence.length === 0) status = "none_found"; // every row was foreign: same answer as a missing one
-  if (status === "partial" && evidence.length === 0) status = "none_found";
+  if (status === "partial" && evidence.length === 0 && !badName) status = "none_found";
+  if (badName && status !== "error") status = "partial"; // rows were dropped for a bad sender_name: the answer is incomplete
   return {
-    ok: true, status, evidence, internal, rowsDropped: dropped, rowsReturned: evidence.length,
+    ok: true, status, evidence, internal, rowsDropped: dropped + badName, rowsReturned: evidence.length,
     // Built from the request alone once rows were dropped, so a foreign row cannot change what the customer path sees.
-    coverage: { checked: c.checked, ...(c.window_hours !== undefined ? { window_hours: c.window_hours } : {}), rows_seen: evidence.length, truncated: dropped ? false : c.truncated, ...(typeof c.as_of === "string" ? { as_of: c.as_of } : {}) },
+    coverage: { checked: c.checked, ...(c.window_hours !== undefined ? { window_hours: c.window_hours } : {}), rows_seen: evidence.length, ...(badName ? { rows_dropped: badName } : {}), truncated: dropped ? false : c.truncated, ...(typeof c.as_of === "string" ? { as_of: c.as_of } : {}) },
     audienceNote: typeof doc.audience_note === "string" ? redact(doc.audience_note.slice(0, 200)) : undefined,
   };
 };

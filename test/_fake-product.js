@@ -6,6 +6,7 @@
  */
 const { verifyAssertion, ownerRef } = require("../src/tools");
 const { argsSha256 } = require("../src/tools/jcs");
+const { validateArgs } = require("../src/tools/validate");
 
 // Every fact the tests below may return. A product MUST list its facts: an open outputSchema is refused at registration.
 const OUT = Object.fromEntries(["status", "failure_class", "source", "resolution_status", "recipient_count", "delivered_count", "failed_count", "accepted_count", "queued_count", "expired_count", "account_state", "sms_balance", "sms_sending", "kind", "state", "since", "balance", "status_class", "nested", "sender_name", "api_token"].map((k) => [k, {}]));
@@ -35,11 +36,12 @@ const createFakeProduct = ({ product = "texify", tools = defaultTools(), credent
   const keys = new Map(); // kid -> public key pem
   const seenJti = new Set();
   const calls = []; // every POST that reached the product
-  const state = { manifest: manifest(tools, product), handler: null, failNext: 0, hang: 0, raw: null, status: 200 };
+  const state = { manifest: manifest(tools, product), handler: null, failNext: 0, hang: 0, netdown: false, raw: null, status: 200 };
   const reject = (code) => ({ status: 401, text: async () => JSON.stringify({ ok: false, error: code }) });
 
   const fetchImpl = async (url, init = {}) => {
     const u = new URL(url);
+    if (state.netdown) throw new Error("ECONNREFUSED 10.0.0.5:443 secret-host");
     if (init.headers.Authorization !== `Bearer ${credential}`) return reject("bad_credential");
     if (init.method === "GET" && u.pathname === "/helply/v1/tools") return { status: 200, text: async () => JSON.stringify(state.manifest) };
     const name = decodeURIComponent(u.pathname.split("/").pop());
@@ -54,6 +56,8 @@ const createFakeProduct = ({ product = "texify", tools = defaultTools(), credent
     // an S0 tool accepts only the anonymous form (contract section 5), and the anonymous form is refused for anything above S0
     const anon = c.sub === "anonymous" && c.subject_type === "anonymous" && c.role === "anonymous";
     if ((t.tier === "S0") !== anon && (t.tier === "S0" || c.subject_type === "anonymous" || c.sub === "anonymous" || c.role === "anonymous")) return reject("anonymous_form_mismatch");
+    // contract section 5: argument validation (400) comes before the jti is consumed, so a malformed request does not burn a valid assertion
+    if (validateArgs(t.inputSchema, args).length) return { status: 400, text: async () => JSON.stringify({ ok: false, error: "invalid_arguments" }) };
     if (seenJti.has(c.jti)) return reject("replayed_jti");
     seenJti.add(c.jti);
     calls.push({ name, args, claims: c, kid: a.header.kid });

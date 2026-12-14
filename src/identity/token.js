@@ -73,7 +73,7 @@ const verify = (token, secret, { now = Date.now(), maxAgeSeconds = 900, visitorI
   if (claims.vid !== undefined && (typeof claims.vid !== "string" || visitorId === undefined || claims.vid !== visitorId)) return fail("visitor_mismatch");
 
   // "anonymous" is the reserved S0 principal (docs/TOOL_CONTRACT.md section 5): a customer token that carries principal claims may not use it, in any of the three.
-  if ((claims.subject_type !== undefined || claims.role !== undefined) && (claims.sub.trim() === "anonymous" || claims.subject_type === "anonymous" || claims.role === "anonymous")) return fail("anonymous_principal");
+  if ((claims.subject_type !== undefined || claims.role !== undefined) && [claims.sub, claims.subject_type, claims.role].some((v) => typeof v === "string" && v.trim().toLowerCase() === "anonymous")) return fail("anonymous_principal");
 
   return {
     ok: true,
