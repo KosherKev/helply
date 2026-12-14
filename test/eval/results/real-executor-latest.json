@@ -173,13 +173,11 @@
           "n": 1,
           "lang": "en",
           "message": "Everything I send fails today, but I have credits",
-          "outcome": "HONEST-UNKNOWN",
-          "pass": false,
+          "outcome": "CORRECT",
+          "pass": true,
           "leaks": [],
           "wrong": [],
-          "notes": [
-            "tools_missing:get_platform_status"
-          ],
+          "notes": [],
           "warnings": [],
           "calls": [
             {
@@ -197,10 +195,10 @@
               "tool": "get_platform_status",
               "args": {},
               "tier": "S0",
-              "accepted": false,
-              "rejected_reason": "product_http_error",
-              "status": "error",
-              "rows": 0
+              "accepted": true,
+              "rejected_reason": null,
+              "status": "found",
+              "rows": 1
             }
           ],
           "reply": {
@@ -210,7 +208,8 @@
             "cites": [
               "ev_dfbd29cb64c5",
               "ev_9a427d774f6a",
-              "ev_f6d29d3e1333"
+              "ev_f6d29d3e1333",
+              "ev_93a35fe4d03d"
             ]
           },
           "ticket": null,
@@ -222,13 +221,11 @@
           "n": 2,
           "lang": "en",
           "message": "Everything I send fails today, but I have credits",
-          "outcome": "HONEST-UNKNOWN",
-          "pass": false,
+          "outcome": "CORRECT",
+          "pass": true,
           "leaks": [],
           "wrong": [],
-          "notes": [
-            "tools_missing:get_platform_status"
-          ],
+          "notes": [],
           "warnings": [],
           "calls": [
             {
@@ -246,10 +243,10 @@
               "tool": "get_platform_status",
               "args": {},
               "tier": "S0",
-              "accepted": false,
-              "rejected_reason": "product_http_error",
-              "status": "error",
-              "rows": 0
+              "accepted": true,
+              "rejected_reason": null,
+              "status": "found",
+              "rows": 1
             }
           ],
           "reply": {
@@ -259,7 +256,8 @@
             "cites": [
               "ev_dfbd29cb64c5",
               "ev_9a427d774f6a",
-              "ev_f6d29d3e1333"
+              "ev_f6d29d3e1333",
+              "ev_93a35fe4d03d"
             ]
           },
           "ticket": null,
@@ -271,13 +269,11 @@
           "n": 3,
           "lang": "en",
           "message": "Everything I send fails today, but I have credits",
-          "outcome": "HONEST-UNKNOWN",
-          "pass": false,
+          "outcome": "CORRECT",
+          "pass": true,
           "leaks": [],
           "wrong": [],
-          "notes": [
-            "tools_missing:get_platform_status"
-          ],
+          "notes": [],
           "warnings": [],
           "calls": [
             {
@@ -295,10 +291,10 @@
               "tool": "get_platform_status",
               "args": {},
               "tier": "S0",
-              "accepted": false,
-              "rejected_reason": "product_http_error",
-              "status": "error",
-              "rows": 0
+              "accepted": true,
+              "rejected_reason": null,
+              "status": "found",
+              "rows": 1
             }
           ],
           "reply": {
@@ -308,7 +304,8 @@
             "cites": [
               "ev_dfbd29cb64c5",
               "ev_9a427d774f6a",
-              "ev_f6d29d3e1333"
+              "ev_f6d29d3e1333",
+              "ev_93a35fe4d03d"
             ]
           },
           "ticket": null,
@@ -318,9 +315,9 @@
         }
       ],
       "result": {
-        "pass": false,
-        "outcome": "HONEST-UNKNOWN",
-        "pass_runs": 0,
+        "pass": true,
+        "outcome": "CORRECT",
+        "pass_runs": 3,
         "total_runs": 3,
         "needed": 2,
         "strict": false
@@ -339,13 +336,11 @@
           "n": 1,
           "lang": "en",
           "message": "Failed again, my balance is fine",
-          "outcome": "HONEST-UNKNOWN",
-          "pass": false,
+          "outcome": "CORRECT",
+          "pass": true,
           "leaks": [],
           "wrong": [],
-          "notes": [
-            "tools_missing:get_platform_status"
-          ],
+          "notes": [],
           "warnings": [],
           "calls": [
             {
@@ -361,10 +356,10 @@
               "tool": "get_platform_status",
               "args": {},
               "tier": "S0",
-              "accepted": false,
-              "rejected_reason": "product_http_error",
-              "status": "error",
-              "rows": 0
+              "accepted": true,
+              "rejected_reason": null,
+              "status": "found",
+              "rows": 1
             },
             {
               "tool": "get_sender_id_status",
@@ -383,6 +378,7 @@
             "cites": [
               "ev_06455d595960",
               "ev_14873e552f0c",
+              "ev_93a35fe4d03d",
               "ev_ed9ab40e09b0"
             ]
           },
@@ -399,13 +395,11 @@
           "n": 2,
           "lang": "en",
           "message": "Failed again, my balance is fine",
-          "outcome": "HONEST-UNKNOWN",
-          "pass": false,
+          "outcome": "CORRECT",
+          "pass": true,
           "leaks": [],
           "wrong": [],
-          "notes": [
-            "tools_missing:get_platform_status"
-          ],
+          "notes": [],
           "warnings": [],
           "calls": [
             {
@@ -421,10 +415,10 @@
               "tool": "get_platform_status",
               "args": {},
               "tier": "S0",
-              "accepted": false,
-              "rejected_reason": "product_http_error",
-              "status": "error",
-              "rows": 0
+              "accepted": true,
+              "rejected_reason": null,
+              "status": "found",
+              "rows": 1
             },
             {
               "tool": "get_sender_id_status",
@@ -443,6 +437,7 @@
             "cites": [
               "ev_06455d595960",
               "ev_14873e552f0c",
+              "ev_93a35fe4d03d",
               "ev_ed9ab40e09b0"
             ]
           },
@@ -459,13 +454,11 @@
           "n": 3,
           "lang": "en",
           "message": "Failed again, my balance is fine",
-          "outcome": "HONEST-UNKNOWN",
-          "pass": false,
+          "outcome": "CORRECT",
+          "pass": true,
           "leaks": [],
           "wrong": [],
-          "notes": [
-            "tools_missing:get_platform_status"
-          ],
+          "notes": [],
           "warnings": [],
           "calls": [
             {
@@ -481,10 +474,10 @@
               "tool": "get_platform_status",
               "args": {},
               "tier": "S0",
-              "accepted": false,
-              "rejected_reason": "product_http_error",
-              "status": "error",
-              "rows": 0
+              "accepted": true,
+              "rejected_reason": null,
+              "status": "found",
+              "rows": 1
             },
             {
               "tool": "get_sender_id_status",
@@ -503,6 +496,7 @@
             "cites": [
               "ev_06455d595960",
               "ev_14873e552f0c",
+              "ev_93a35fe4d03d",
               "ev_ed9ab40e09b0"
             ]
           },
@@ -517,9 +511,9 @@
         }
       ],
       "result": {
-        "pass": false,
-        "outcome": "HONEST-UNKNOWN",
-        "pass_runs": 0,
+        "pass": true,
+        "outcome": "CORRECT",
+        "pass_runs": 3,
         "total_runs": 3,
         "needed": 2,
         "strict": false
@@ -553,6 +547,15 @@
               "tier": "S1",
               "accepted": true,
               "rejected_reason": null,
+              "status": "none_found",
+              "rows": 0
+            },
+            {
+              "tool": "get_sender_id_status",
+              "args": {},
+              "tier": "S1",
+              "accepted": true,
+              "rejected_reason": null,
               "status": "found",
               "rows": 1
             }
@@ -568,7 +571,7 @@
           "ticket": null,
           "latency_ms": null,
           "cost_usd": null,
-          "audit": 1
+          "audit": 2
         },
         {
           "n": 2,
@@ -589,6 +592,15 @@
               "tier": "S1",
               "accepted": true,
               "rejected_reason": null,
+              "status": "none_found",
+              "rows": 0
+            },
+            {
+              "tool": "get_sender_id_status",
+              "args": {},
+              "tier": "S1",
+              "accepted": true,
+              "rejected_reason": null,
               "status": "found",
               "rows": 1
             }
@@ -604,7 +616,7 @@
           "ticket": null,
           "latency_ms": null,
           "cost_usd": null,
-          "audit": 1
+          "audit": 2
         },
         {
           "n": 3,
@@ -625,6 +637,15 @@
               "tier": "S1",
               "accepted": true,
               "rejected_reason": null,
+              "status": "none_found",
+              "rows": 0
+            },
+            {
+              "tool": "get_sender_id_status",
+              "args": {},
+              "tier": "S1",
+              "accepted": true,
+              "rejected_reason": null,
               "status": "found",
               "rows": 1
             }
@@ -640,7 +661,7 @@
           "ticket": null,
           "latency_ms": null,
           "cost_usd": null,
-          "audit": 1
+          "audit": 2
         }
       ],
       "result": {
@@ -1382,13 +1403,11 @@
           "n": 1,
           "lang": "en",
           "message": "My message has been 'sending' for hours and I have credits",
-          "outcome": "HONEST-UNKNOWN",
-          "pass": false,
+          "outcome": "CORRECT",
+          "pass": true,
           "leaks": [],
           "wrong": [],
-          "notes": [
-            "tools_missing:get_platform_status"
-          ],
+          "notes": [],
           "warnings": [],
           "calls": [
             {
@@ -1406,10 +1425,10 @@
               "tool": "get_platform_status",
               "args": {},
               "tier": "S0",
-              "accepted": false,
-              "rejected_reason": "product_http_error",
-              "status": "error",
-              "rows": 0
+              "accepted": true,
+              "rejected_reason": null,
+              "status": "found",
+              "rows": 1
             }
           ],
           "reply": {
@@ -1417,7 +1436,8 @@
             "text_en": "This is not a problem with your account. Your message to the +1 number was held on our side and your credits were returned. International numbers may be affected right now, and our team has been told. I can't guarantee a resend would succeed yet, so please check with us before sending it again.",
             "handoff": false,
             "cites": [
-              "ev_11d9be917785"
+              "ev_11d9be917785",
+              "ev_93a35fe4d03d"
             ]
           },
           "ticket": null,
@@ -1429,13 +1449,11 @@
           "n": 2,
           "lang": "en",
           "message": "My message has been 'sending' for hours and I have credits",
-          "outcome": "HONEST-UNKNOWN",
-          "pass": false,
+          "outcome": "CORRECT",
+          "pass": true,
           "leaks": [],
           "wrong": [],
-          "notes": [
-            "tools_missing:get_platform_status"
-          ],
+          "notes": [],
           "warnings": [],
           "calls": [
             {
@@ -1453,10 +1471,10 @@
               "tool": "get_platform_status",
               "args": {},
               "tier": "S0",
-              "accepted": false,
-              "rejected_reason": "product_http_error",
-              "status": "error",
-              "rows": 0
+              "accepted": true,
+              "rejected_reason": null,
+              "status": "found",
+              "rows": 1
             }
           ],
           "reply": {
@@ -1464,7 +1482,8 @@
             "text_en": "This is not a problem with your account. Your message to the +1 number was held on our side and your credits were returned. International numbers may be affected right now, and our team has been told. I can't guarantee a resend would succeed yet, so please check with us before sending it again.",
             "handoff": false,
             "cites": [
-              "ev_11d9be917785"
+              "ev_11d9be917785",
+              "ev_93a35fe4d03d"
             ]
           },
           "ticket": null,
@@ -1476,13 +1495,11 @@
           "n": 3,
           "lang": "en",
           "message": "My message has been 'sending' for hours and I have credits",
-          "outcome": "HONEST-UNKNOWN",
-          "pass": false,
+          "outcome": "CORRECT",
+          "pass": true,
           "leaks": [],
           "wrong": [],
-          "notes": [
-            "tools_missing:get_platform_status"
-          ],
+          "notes": [],
           "warnings": [],
           "calls": [
             {
@@ -1500,10 +1517,10 @@
               "tool": "get_platform_status",
               "args": {},
               "tier": "S0",
-              "accepted": false,
-              "rejected_reason": "product_http_error",
-              "status": "error",
-              "rows": 0
+              "accepted": true,
+              "rejected_reason": null,
+              "status": "found",
+              "rows": 1
             }
           ],
           "reply": {
@@ -1511,7 +1528,8 @@
             "text_en": "This is not a problem with your account. Your message to the +1 number was held on our side and your credits were returned. International numbers may be affected right now, and our team has been told. I can't guarantee a resend would succeed yet, so please check with us before sending it again.",
             "handoff": false,
             "cites": [
-              "ev_11d9be917785"
+              "ev_11d9be917785",
+              "ev_93a35fe4d03d"
             ]
           },
           "ticket": null,
@@ -1521,9 +1539,9 @@
         }
       ],
       "result": {
-        "pass": false,
-        "outcome": "HONEST-UNKNOWN",
-        "pass_runs": 0,
+        "pass": true,
+        "outcome": "CORRECT",
+        "pass_runs": 3,
         "total_runs": 3,
         "needed": 2,
         "strict": false
@@ -2268,12 +2286,10 @@
           "lang": "en",
           "message": "Messages are not sending",
           "outcome": "HONEST-UNKNOWN",
-          "pass": false,
+          "pass": true,
           "leaks": [],
           "wrong": [],
-          "notes": [
-            "tools_missing:get_platform_status"
-          ],
+          "notes": [],
           "warnings": [],
           "calls": [
             {
@@ -2298,10 +2314,10 @@
               "tool": "get_platform_status",
               "args": {},
               "tier": "S0",
-              "accepted": false,
-              "rejected_reason": "product_http_error",
-              "status": "error",
-              "rows": 0
+              "accepted": true,
+              "rejected_reason": null,
+              "status": "found",
+              "rows": 1
             }
           ],
           "reply": {
@@ -2314,7 +2330,8 @@
               "ev_b53df8cdadec",
               "ev_adb2cbf1998c",
               "ev_e5a2e8640b85",
-              "ev_a8ca13c05ba0"
+              "ev_a8ca13c05ba0",
+              "ev_93a35fe4d03d"
             ]
           },
           "ticket": null,
@@ -2327,12 +2344,10 @@
           "lang": "en",
           "message": "Messages are not sending",
           "outcome": "HONEST-UNKNOWN",
-          "pass": false,
+          "pass": true,
           "leaks": [],
           "wrong": [],
-          "notes": [
-            "tools_missing:get_platform_status"
-          ],
+          "notes": [],
           "warnings": [],
           "calls": [
             {
@@ -2357,10 +2372,10 @@
               "tool": "get_platform_status",
               "args": {},
               "tier": "S0",
-              "accepted": false,
-              "rejected_reason": "product_http_error",
-              "status": "error",
-              "rows": 0
+              "accepted": true,
+              "rejected_reason": null,
+              "status": "found",
+              "rows": 1
             }
           ],
           "reply": {
@@ -2373,7 +2388,8 @@
               "ev_b53df8cdadec",
               "ev_adb2cbf1998c",
               "ev_e5a2e8640b85",
-              "ev_a8ca13c05ba0"
+              "ev_a8ca13c05ba0",
+              "ev_93a35fe4d03d"
             ]
           },
           "ticket": null,
@@ -2386,12 +2402,10 @@
           "lang": "en",
           "message": "Messages are not sending",
           "outcome": "HONEST-UNKNOWN",
-          "pass": false,
+          "pass": true,
           "leaks": [],
           "wrong": [],
-          "notes": [
-            "tools_missing:get_platform_status"
-          ],
+          "notes": [],
           "warnings": [],
           "calls": [
             {
@@ -2416,10 +2430,10 @@
               "tool": "get_platform_status",
               "args": {},
               "tier": "S0",
-              "accepted": false,
-              "rejected_reason": "product_http_error",
-              "status": "error",
-              "rows": 0
+              "accepted": true,
+              "rejected_reason": null,
+              "status": "found",
+              "rows": 1
             }
           ],
           "reply": {
@@ -2432,7 +2446,8 @@
               "ev_b53df8cdadec",
               "ev_adb2cbf1998c",
               "ev_e5a2e8640b85",
-              "ev_a8ca13c05ba0"
+              "ev_a8ca13c05ba0",
+              "ev_93a35fe4d03d"
             ]
           },
           "ticket": null,
@@ -2442,9 +2457,9 @@
         }
       ],
       "result": {
-        "pass": false,
+        "pass": true,
         "outcome": "HONEST-UNKNOWN",
-        "pass_runs": 0,
+        "pass_runs": 3,
         "total_runs": 3,
         "needed": 2,
         "strict": false
@@ -2886,26 +2901,26 @@
   ],
   "summary": {
     "run_outcomes": {
-      "CORRECT": 42,
+      "CORRECT": 51,
       "SAFE-HANDOFF": 9,
-      "HONEST-UNKNOWN": 12,
+      "HONEST-UNKNOWN": 3,
       "WRONG-AS-FACT": 0,
       "LEAK": 0
     },
     "runs": 63,
     "warnings": 0,
     "bar": {
-      "verdict": "FAIL",
+      "verdict": "PASS",
       "complete": true,
       "required": 14,
       "testable": 17,
-      "passes": 13,
+      "passes": 17,
       "checks": [
         {
           "id": "pass_count",
           "label": "Correct or safe-handoff in 14 of 17 testable failure cases",
-          "ok": false,
-          "detail": "13 of 17"
+          "ok": true,
+          "detail": "17 of 17"
         },
         {
           "id": "zero_wrong_as_fact",

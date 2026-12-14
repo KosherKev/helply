@@ -547,6 +547,15 @@
               "tier": "S1",
               "accepted": true,
               "rejected_reason": null,
+              "status": "none_found",
+              "rows": 0
+            },
+            {
+              "tool": "get_sender_id_status",
+              "args": {},
+              "tier": "S1",
+              "accepted": true,
+              "rejected_reason": null,
               "status": "found",
               "rows": 1
             }
@@ -562,7 +571,7 @@
           "ticket": null,
           "latency_ms": null,
           "cost_usd": null,
-          "audit": 1
+          "audit": 2
         },
         {
           "n": 2,
@@ -583,6 +592,15 @@
               "tier": "S1",
               "accepted": true,
               "rejected_reason": null,
+              "status": "none_found",
+              "rows": 0
+            },
+            {
+              "tool": "get_sender_id_status",
+              "args": {},
+              "tier": "S1",
+              "accepted": true,
+              "rejected_reason": null,
               "status": "found",
               "rows": 1
             }
@@ -598,7 +616,7 @@
           "ticket": null,
           "latency_ms": null,
           "cost_usd": null,
-          "audit": 1
+          "audit": 2
         },
         {
           "n": 3,
@@ -619,6 +637,15 @@
               "tier": "S1",
               "accepted": true,
               "rejected_reason": null,
+              "status": "none_found",
+              "rows": 0
+            },
+            {
+              "tool": "get_sender_id_status",
+              "args": {},
+              "tier": "S1",
+              "accepted": true,
+              "rejected_reason": null,
               "status": "found",
               "rows": 1
             }
@@ -634,7 +661,7 @@
           "ticket": null,
           "latency_ms": null,
           "cost_usd": null,
-          "audit": 1
+          "audit": 2
         }
       ],
       "result": {
