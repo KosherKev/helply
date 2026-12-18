@@ -13,7 +13,8 @@
     "verify:live": "node scripts/verify-live.js",
     "dev:mock": "node --experimental-sqlite scripts/dev-mock-server.js",
     "test:pg": "node scripts/pg-suite.js",
-    "db:migrate-from-sqlite": "node --experimental-sqlite scripts/migrate-sqlite-to-postgres.js"
+    "db:migrate-from-sqlite": "node --experimental-sqlite scripts/migrate-sqlite-to-postgres.js",
+    "test:e2e:texify": "node --experimental-sqlite test/e2e/texify.js"
   },
   "engines": {
     "node": ">=22.5"
