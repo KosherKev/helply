@@ -128,7 +128,7 @@ A malformed request must not burn a valid assertion, so `jti` is consumed late. 
 
 - **The product's own backend mints the customer identity token**: the existing short-lived HS256 token (signed with the workspace's secret, or RS256/ES256 in public-key mode), created when a logged-in user opens support. Helply verifies it (`src/identity/token.js`). It must carry `sub`, `subject_type`, `role` and the tenant claim (`tenant`), plus `iat`, which is what S2 freshness is measured from (section 7).
 - **Helply's executor signs the per-call EdDSA assertion.** The product never holds the private key and never mints assertions; it only verifies them.
-- `POST /v1/identity/tokens` (the dashboard's token helper) currently accepts only `userId`, `name` and `visitorId`, so it **cannot mint a token that carries `subject_type` and `role`**: a token it mints works for the log path and gets no S1-or-higher tool access. Products must sign their own tokens until the helper accepts both (KL-75).
+- `POST /v1/identity/tokens` (the dashboard's token helper) currently accepts only `userId`, `name` and `visitorId`, so it **cannot mint a token that carries `subject_type` and `role`**: a token it mints works for the log path and gets no S1-or-higher tool access. Products must sign their own tokens until the helper accepts both (KL-92).
 
 ### D4 answered (Texify identity)
 
