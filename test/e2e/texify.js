@@ -188,7 +188,7 @@ const main = async () => {
   const sj = sched.ownerA.evidence[0] || {};
   const lateMin = sj.facts && sj.facts.scheduled_for ? Math.round((Date.parse(sj.observed_at) - Date.parse(sj.facts.scheduled_for)) / 60000) : null;
   rec("scheduled: the stuck job's scheduled_for is passed on, so lateness can be computed", lateMin !== null && lateMin >= 170, "scheduled_for about 180 minutes before observed_at", `${lateMin} minutes`);
-  rec("FINDING scheduled: a job stuck in processing for 3 hours is distinguishable from a normal pending one", sj.facts && (sj.facts.state !== "pending" || sj.age_minutes >= 170), "state not pending, or age_minutes about 180", `state ${sj.facts && sj.facts.state}, age_minutes ${sj.age_minutes}`, "contract section 8 rule 5 (age counts from creation) and Texify's mapping of processing to pending; neither the package nor Texify is clearly broken, the contract has no way to say stuck");
+  rec("scheduled: a job stuck in processing for 3 hours carries stuck_minutes (contract v1.0.4)", sj.facts && Number.isInteger(sj.facts.stuck_minutes) && sj.facts.stuck_minutes >= 170 && sj.facts.stuck_minutes <= 200, "stuck_minutes about 180", `state ${sj.facts && sj.facts.state}, age_minutes ${sj.age_minutes}, stuck_minutes ${sj.facts && sj.facts.stuck_minutes}`);
   rec("scheduled: the member without permission gets nothing; org B stays separate", sched.memberNo.status === "none_found" && sched.ownerB.evidence.length === 1, "none_found; org B 1 row", `${sched.memberNo.status}; org B ${sched.ownerB.evidence.length}`);
 
   const sender = {};
