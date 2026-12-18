@@ -379,7 +379,7 @@ This file said "not a git repository" and "28/28", but `git log` showed 9 commit
 ## Changelog
 
 ### 2026-12-18 (local end-to-end against Texify, branch `test/tools-e2e-texify`)
-- **Built:** `test/e2e/` (`texify.js`, `texify-launcher.js`, `texify-ids.js`, README) and `npm run test:e2e:texify`, not part of `npm test`. Commit `HASH` (from `main` `401b71f`), not pushed or merged. No change in `src/`.
+- **Built:** `test/e2e/` (`texify.js`, `texify-launcher.js`, `texify-ids.js`, README) and `npm run test:e2e:texify`, not part of `npm test`. Commit `a1f3df0` (from `main` `401b71f`), not pushed or merged. No change in `src/`.
 - **Result:** 38 of 40 checks pass when the replay race does not fire, 37 when it does; the failing rows are the findings KL-94 to KL-96. The five tools, org scoping, the permission rule, byte-identical foreign and missing ids, anonymous S0, the stale-S2 refusal, tampering, replay (when the index exists), masking and the audit trail all behaved as the contract says.
 - **Verified:** `npm test` and the Postgres run unchanged (see the report); every process the script starts is stopped, checked with a process list after each run.
 
