@@ -1,7 +1,11 @@
-# Helply diagnostic tool contract (v1.0.2, 2026-12-14)
+# Helply diagnostic tool contract (v1.0.3, 2026-12-18)
 
 ## Changelog
 
+- **v1.0.3** (2026-12-18, documents what the executor and API already do; the wire `contract_version` stays `"1.0"`).
+  - Public-key registration is written down as it works, which closes KL-64 (section 5, Signing keys).
+  - Who mints what: the product's backend mints the customer token, Helply's executor signs the assertion; the D4 answer for Texify is recorded (section 5).
+  - The v1.0.2 scoping note is corrected: the negative cases depend on each tool's declared scope level (section 6).
 - **v1.0.2** (2026-12-14, clarifications from the executor and package reviews; the wire `contract_version` stays `"1.0"`).
   - Identity: S0 tools accept only the anonymous assertion; `anonymous` in any of `sub`, `subject_type`, `role` on a real principal is refused (section 5).
   - Check order and `jti` consumption pinned (section 5). Manifest `outputSchema.properties` is required and non-empty (section 3). Audit gets a closed failure-cause enum (section 11).
@@ -111,13 +115,24 @@ A malformed request must not burn a valid assertion, so `jti` is consumed late. 
 
 ### Signing keys
 
-- **One EdDSA keypair per workspace.** Helply holds the private key (encrypted at rest with `src/security/crypto.js`). The **public key is registered with the product** when a workspace admin enables that product's tools. The product keeps it with its `kid`.
-- **Rotation:** an admin (or a schedule) creates key `kid N+1`; Helply registers the new public key with the product, confirms the product accepts it with a test call, then signs with it. The old key stays accepted for at most 24 hours (the longest assertion lifetime is 60 s, so this is only a deploy-skew allowance), then Helply removes it. On suspected compromise, remove the old key immediately; calls fail closed until the new one is registered.
+- **One EdDSA keypair per workspace.** Helply holds the private key (encrypted at rest with `src/security/crypto.js`). The product holds **only the public key**, with its `kid`.
+- **Registration, as built (v1.0.3).**
+  1. An admin connects the product (`POST /v1/tools/products`). The first connect creates and activates key `k1` and returns `key.publicKeyPem` and the `kid`.
+  2. The admin copies the public key and `kid` into the product's own configuration. Texify reads `HELPLY_KEY_ID` and `HELPLY_PUBKEY_PEM`; for rotation it also reads `HELPLY_KEY_ID_NEXT`, `HELPLY_PUBKEY_PEM_NEXT` and `HELPLY_KEY_NOT_AFTER`.
+  3. Only after the product has the key does the admin activate it (`POST /v1/tools/keys/{kid}/activate`). Helply does **not** probe the product to see whether it has the key; the admin's activate call is the confirmation.
+- **Rotation:** an admin creates a pending key `kid N+1` (`POST /v1/tools/keys`, one at a time), puts its public key in the product's `_NEXT` settings, and activates it once the product has it. The previous key then verifies for at most 24 hours (the longest assertion lifetime is 60 s, so this is only a deploy-skew allowance), then is retired. On suspected compromise, remove the key at once (`DELETE /v1/tools/keys/{kid}`); with no active key every tool call is refused (`no_signing_key`) until a new one is registered.
+- A key-listing (JWKS) endpoint, so a product could fetch keys instead of being configured, is **deferred to phase 2**.
 - The Bearer service credential is separate from the assertion key; both are per workspace; neither is ever shown to the model or put in a log.
 
-### Open item D4 (Texify identity)
+### Who mints what (v1.0.3)
 
-No Helply code exists in the Texify repo, so it is unconfirmed which id Texify's login passes to ChatFlow/Helply and whether it equals `User._id`. This is the **first task of the Texify agent** (agent E). Until answered, the Texify mapping from `sub` to organisation is a risk and the Texify tools stay off.
+- **The product's own backend mints the customer identity token**: the existing short-lived HS256 token (signed with the workspace's secret, or RS256/ES256 in public-key mode), created when a logged-in user opens support. Helply verifies it (`src/identity/token.js`). It must carry `sub`, `subject_type`, `role` and the tenant claim (`tenant`), plus `iat`, which is what S2 freshness is measured from (section 7).
+- **Helply's executor signs the per-call EdDSA assertion.** The product never holds the private key and never mints assertions; it only verifies them.
+- `POST /v1/identity/tokens` (the dashboard's token helper) currently accepts only `userId`, `name` and `visitorId`, so it **cannot mint a token that carries `subject_type` and `role`**: a token it mints works for the log path and gets no S1-or-higher tool access. Products must sign their own tokens until the helper accepts both (KL-75).
+
+### D4 answered (Texify identity)
+
+Resolved 2026-12-18: for Texify, `sub = User._id`, `subject_type = "user"`, and `role` comes from the user record. Rows hang off the organisation, so the adapter maps that user to their organisation for scoping (section 6).
 
 ## 6. Scope enforced twice
 
@@ -133,7 +148,10 @@ No Helply code exists in the Texify repo, so it is unconfirmed which id Texify's
   - Worked vector 2 (S0 platform row): `ws = "ws_demo"`, `subject_type = "platform"`, `id = "platform"` gives `h1.ODTAJ9cgdKftlrTuo0saBlWqWeilyQWbU3yWmN1zqMs`.
   - Both implementations (package `computeOwnerRef`, executor `ownerRef`) were run on these inputs on 2026-12-13 and agree; any implementation must reproduce both vectors in its tests.
 - **Helply side:** the executor recomputes the expected `owner_ref` from the principal it signed. It drops and audits any row whose `owner_ref` differs, and fails the whole call (`status: error`) if any row is dropped on a tool of tier S2 or above (treat it as a bug, not noise). **S0 is exempt:** S0 evidence carries the fixed platform value (vector 2 for that workspace), no customer owns it, and the executor does **not** run the owner re-check on S0 (it still checks the value is well-formed).
-- **Contract test kit limits (v1.0.2).** The kit can check shape, enums, floats, `owner_ref` format and that foreign fixtures are not returned by a fake adapter, but it **cannot detect under-scoping in a real adapter** (a query missing its owner filter, or scoped to the organisation when it should be the member, or the reverse). Each product's own tests must prove **member-level and org-level scoping, each with a negative case** (a row of another member of the same org, and a row of another org, both absent).
+- **Contract test kit limits (v1.0.2, corrected in v1.0.3).** The kit can check shape, enums, floats, `owner_ref` format and that foreign fixtures are not returned by a fake adapter, but it **cannot detect under-scoping in a real adapter** (a query missing its owner filter, or scoped wider or narrower than declared). So each product's own tests must prove the scope level **each tool declares**, with negative cases that depend on that level:
+  - **Organisation-wide scope** (Texify sends, scheduled jobs and sender IDs, chosen by Kevin): a colleague in the same organisation is **deliberately visible**. The negative cases are another organisation's rows absent, and personal state or permissions (for example the requester's own balance flags or API key scopes) never borrowed from a colleague.
+  - **Member-level scope**: another member's rows must be absent, as well as other organisations'.
+  - Each product states its scope level per tool in its own tests.
 - **`none_found` never reveals whether an id exists.** A message id (or any id the customer supplied) that belongs to someone else, does not exist, or is outside the window produces the **same** response: `status: none_found`, empty `evidence`, and a `coverage` block built only from the request (no echo of the id, no `rows_seen` that depends on a foreign row). The adapter must do the same work in both cases and must not return different timings or error text. The eval harness checks the two responses are byte-identical apart from `observed_at`/`as_of`. This also means Helply's reply must say "I could not find that message on your account", never "it belongs to someone else" or "it does not exist".
 
 ## 7. Sensitivity tiers
