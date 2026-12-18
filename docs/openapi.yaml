@@ -1228,7 +1228,7 @@ paths:
     post:
       tags:
         - Connections
-      summary: Mint a customer token (API key scope identity:mint, or admin session). Optional visitorId binds it to one chat visitor (claim vid)
+      summary: Mint a customer token (API key scope identity:mint, or admin session). Optional visitorId binds it to one chat visitor (claim vid). Optional subjectType and role (both or neither, ^[a-z][a-z0-9_]{1,31}$, not "anonymous") become the subject_type and role claims that tool access needs
       operationId: post_v1_identity_tokens
       security:
         - sessionAuth: []
@@ -1247,6 +1247,10 @@ paths:
                 name:
                   type: string
                 visitorId:
+                  type: string
+                subjectType:
+                  type: string
+                role:
                   type: string
               required:
                 - userId

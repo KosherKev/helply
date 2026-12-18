@@ -163,7 +163,7 @@ const ops = {
   "POST /v1/log-source/test": ["Test connectivity and userId filtering, with plain-language issues", "Connections", "admin", null, ref("LogSourceTest"), 200],
   "GET /v1/identity": ["Identity configuration", "Connections", "admin", null, obj({ configured: bool, workspaceId: str, tokenMaxAgeSeconds: int, secretSource: str }), 200],
   "POST /v1/identity/rotate-secret": ["Rotate the workspace signing secret (shown once)", "Connections", "owner", null, obj({ secret: str }), 200],
-  "POST /v1/identity/tokens": ["Mint a customer token (API key scope identity:mint, or admin session). Optional visitorId binds it to one chat visitor (claim vid)", "Connections", "admin", obj({ userId: str, name: str, visitorId: str }, ["userId"]), obj({ token: str, expiresIn: int }), 200, { scope: "identity:mint" }],
+  "POST /v1/identity/tokens": ["Mint a customer token (API key scope identity:mint, or admin session). Optional visitorId binds it to one chat visitor (claim vid). Optional subjectType and role (both or neither, ^[a-z][a-z0-9_]{1,31}$, not \"anonymous\") become the subject_type and role claims that tool access needs", "Connections", "admin", obj({ userId: str, name: str, visitorId: str, subjectType: str, role: str }, ["userId"]), obj({ token: str, expiresIn: int }), 200, { scope: "identity:mint" }],
 
   "GET /v1/webhooks": ["List webhooks and available events", "Developers", "admin", null, obj({ data: arr(S("Webhook")), events: arr(str) }), 200],
   "POST /v1/webhooks": ["Create a webhook (https only, SSRF-protected; secret shown once)", "Developers", "admin", obj({ url: str, events: arr(str) }), { allOf: [S("Webhook"), obj({ secret: str })] }, 201],

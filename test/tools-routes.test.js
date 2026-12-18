@@ -125,3 +125,55 @@ test("tools through the real app wiring: a verified token with subject_type and 
     assert.equal(fake.calls[0].claims.ws, o.ws);
   } finally { await s.close(); }
 });
+
+test("KL-92: POST /v1/identity/tokens mints subject_type and role, and the executor accepts that token", async () => {
+  const fake = createFakeProduct();
+  const s = await boot({ overrides: { fetchImpl: fake.fetchImpl } });
+  try {
+    const o = await s.register("Alpha");
+    const c = await s.call("/v1/tools/products", { method: "POST", token: o.token, body: connectBody });
+    fake.keys.set(c.data.key.kid, c.data.key.publicKeyPem);
+    for (const t of c.data.tools) await s.call(`/v1/tools/${t.name}`, { method: "PUT", token: o.token, body: { enabled: true, approveHash: t.manifestHash } });
+    fake.state.handler = (cl) => found([row("m1", fake.ownerFor(cl))]);
+    const secret = s.ctx.identitySecret(await s.repo.getWorkspace(o.ws));
+    const mint = (body) => s.call("/v1/identity/tokens", { method: "POST", token: o.token, body });
+    const run = (identity) => s.ctx.tools.executor.runRound({ workspaceId: o.ws, conversationId: `conv_${Math.random()}`, identity, calls: [{ tool: "texify.get_recent_sends", args: {} }] });
+
+    // both claims: the token verifies, carries them, and tool access works
+    const ok = await mint({ userId: "cust_1", name: "Ama", subjectType: "user", role: "owner" });
+    assert.equal(ok.status, 200, JSON.stringify(ok.data));
+    const v = verify(ok.data.token, secret);
+    assert.equal(v.ok, true);
+    assert.deepEqual([v.claims.subjectType, v.claims.role, v.claims.tenant], ["user", "owner", o.ws]);
+    assert.equal((await run(v))[0].status, "found");
+    assert.equal(fake.calls[0].claims.subject_type, "user");
+
+    // neither: unchanged behaviour, no tool access above S0
+    const plain = await mint({ userId: "cust_1", name: "Ama" });
+    assert.equal(plain.status, 200);
+    const pv = verify(plain.data.token, secret);
+    assert.equal(pv.ok, true);
+    assert.equal(pv.claims.subjectType, null);
+    assert.equal((await run(pv))[0].refusal, "step_up_required");
+
+    // negative cases: nothing is minted
+    const bad = [
+      [{ userId: "u", subjectType: "user" }, "subject_role_pair"],
+      [{ userId: "u", role: "owner" }, "subject_role_pair"],
+      [{ userId: "u", subjectType: "User", role: "owner" }, "invalid_subject_type"],
+      [{ userId: "u", subjectType: "user", role: "own er" }, "invalid_role"],
+      [{ userId: "u", subjectType: "u", role: "owner" }, "invalid_subject_type"],
+      [{ userId: "u", subjectType: 5, role: "owner" }, "invalid_subject_type"],
+      [{ userId: "u", subjectType: "anonymous", role: "owner" }, "reserved_principal"],
+      [{ userId: "u", subjectType: "user", role: "anonymous" }, "reserved_principal"],
+      [{ userId: "u", subjectType: "user", role: "owner", extra: 1 }, "unknown_field"],
+      [{ userId: "u", tenant: "ws_other" }, "unknown_field"],
+    ];
+    for (const [body, code] of bad) {
+      const r = await mint(body);
+      assert.equal(r.status, 400, JSON.stringify(body));
+      assert.equal(r.data.error.code, code, JSON.stringify(body));
+      assert.equal(r.data.token, undefined);
+    }
+  } finally { await s.close(); }
+});
