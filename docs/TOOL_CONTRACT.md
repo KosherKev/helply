@@ -1,7 +1,10 @@
-# Helply diagnostic tool contract (v1.0.3, 2026-12-18)
+# Helply diagnostic tool contract (v1.0.4, 2026-12-18)
 
 ## Changelog
 
+- **v1.0.4** (2026-12-18, from the Texify end-to-end run; the wire `contract_version` stays `"1.0"`).
+  - New optional fact `stuck_minutes` on `scheduled_jobs` rows, so a job that is late but still "pending" or "processing" is not read as normal (section 9). Closes KL-95.
+  - Section 4 rule 2 stays strict: every string input needs `maxLength`, enum strings included. The package must emit it (KL-94); no relaxation.
 - **v1.0.3** (2026-12-18, documents what the executor and API already do; the wire `contract_version` stays `"1.0"`).
   - Public-key registration is written down as it works, which closes KL-64 (section 5, Signing keys).
   - Who mints what: the product's backend mints the customer token, Helply's executor signs the assertion; the D4 answer for Texify is recorded (section 5).
@@ -235,7 +238,8 @@ Enums (fact property name in brackets). **Every enum has an `unknown` member** (
 - **sender `status_class`**: `approved`, `waiting_provider`, `rejected`, `not_found`, `unknown`.
 - **`account_state`**: `active`, `pending_approval`, `restricted`, `locked_temporarily`, `deactivated`, `unknown`. Never a reason.
 - **platform `sms_sending`**: `normal`, `delayed`, `held`, `unknown`. **platform `kind`**: `none`, `sending_held`, `sending_delayed`, `elevated_failures`, `international_affected`, `unknown`.
-- **scheduled `state`**: `pending`, `sent`, `failed`, `abandoned`, `cancelled`, `unknown`.
+- **scheduled `state`**: `pending`, `sent`, `failed`, `abandoned`, `cancelled`, `unknown`. The enum is unchanged in v1.0.4.
+- **scheduled `stuck_minutes` (v1.0.4, optional fact, integer 0 to 100000, minutes).** The adapter sets it only when the job is non-terminal (`pending` or `processing` in the product) **and** its `scheduled_for` is more than the tool's `expected_delay_minutes` in the past; the value is the whole number of minutes past `scheduled_for`, computed by the adapter from its own data and clock. It is absent in every other case and never negative. It is unrelated to `age_minutes`, which still counts from creation. The package passes it through and rejects negatives, floats and non-integers like the other count facts. **Planner rule:** a row with `stuck_minutes` present is described as "late, not yet sent, X minutes past its scheduled time", never as normal processing and never as failed. A row without it keeps the rule in section 8 rule 5.
 - **payment `state`**: `pending`, `processing`, `succeeded`, `failed`, `abandoned`, `held_for_review`, `refunded`, `reversed`, `unknown`. **payment `failure_class`**: `not_completed_by_payer`, `provider_refused`, `provider_unavailable`, `amount_mismatch`, `expired`, `duplicate`, `reversed_by_network`, `awaiting_review`, `unknown`.
 - **ledger `entry_type`**: `topup`, `debit`, `hold`, `release`, `charge`, `refund`, `adjustment`, `reversal`, `unknown`. Adjustment notes never pass through.
 - **order `state`**: `placed`, `in_progress`, `awaiting_party`, `completed`, `cancelled`, `failed`, `unknown`; **`awaiting`**: `customer`, `staff`, `provider`, `system`, `unknown`.
@@ -270,7 +274,7 @@ Repo: `~/Documents/GitHub/Texify`. All read-only. Tiers are declared by Texify. 
 | `texify.get_recent_sends` | messages_sent | S1 | `window_hours` (1..72), `status` (enum, optional), `message_id` (opaque, optional), `recipient_last4` (4 digits, optional), `limit` (1..10) | per message: `id`, `created_at`, `status`, `source`, `recipient_count`, `delivered_count`, `failed_count`, `accepted_count`, `queued_count`, `expired_count`, `failure_class`, `credits_refunded`, `resolution_status`, `sender_name`, up to 5 masked failed recipients; plus `age_minutes`, `expected_delay_minutes` | F02, F03, F09, F10, F11, F13, F16, F17, F19 |
 | `texify.get_sender_id_status` | messages_sent | S1 | `name` (optional, 3..11 chars, `[A-Za-z0-9 ]`) | per sender: `name`, `status_class`, `since`, `is_default`, `name_matches_approved`. When no sender matches (including a `name` that matches nothing), the tool returns the **`none_found` envelope with `coverage`** (`checked: ["sender_ids"]`), not a row with `status_class: not_found` (the enum value stays reserved for other tools) | F03, F04, F05 |
 | `texify.get_platform_status` | platform_status | S0 | none | `sms_sending`, `international_affected`, `since`, `kind`. No balances, no vendor names. Source: recent `Alert` rows matched by an allow-list of titles; `message` and `details` are never returned. Needs a new customer-safe endpoint | F02, F03, F11, F19 |
-| `texify.get_scheduled_status` | scheduled_jobs | S1 | `window_hours` (1..168), `limit` (1..10) | per scheduled message: `id`, `scheduled_for`, `state`, `failure_class`, `recipient_count`; `age_minutes` | F12, F13 |
+| `texify.get_scheduled_status` | scheduled_jobs | S1 | `window_hours` (1..168), `limit` (1..10) | per scheduled message: `id`, `scheduled_for`, `state`, `failure_class`, `recipient_count`, `stuck_minutes` (optional, v1.0.4); `age_minutes` | F12, F13 |
 
 **Tier note (open item):** `get_account_standing` is S2 because it returns the balance, so F07 (email not verified, listed as S1 in the failure set) is only answerable inside the 30-minute window. A split S1 `get_account_flags` tool (no balance) would fix it; not built unless the eval shows F07 failing for that reason.
 

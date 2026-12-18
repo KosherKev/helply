@@ -353,6 +353,12 @@
                 "unknown"
               ]
             },
+            "stuck_minutes": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 100000,
+              "description": "scheduled_jobs only (v1.0.4). Whole minutes a non-terminal job (pending or processing) is past its scheduled_for, set by the adapter only when that lateness exceeds the tool's expected_delay_minutes; absent otherwise. Unrelated to age_minutes. See contract section 9."
+            },
             "delivered_count": {
               "type": "integer",
               "minimum": 0
