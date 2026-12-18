@@ -382,7 +382,7 @@ This file said "not a git repository" and "28/28", but `git log` showed 9 commit
 ## Changelog
 
 ### 2026-12-18 (tools contract v1.0.4, docs only)
-- **Built:** `stuck_minutes` in contract sections 4 (changelog), 9 and the Texify tool table, and in `tool-output.schema.json`, commit `HASH1` on `docs/tools-contract-v1-4` (from `main` `1ea62d2`). KL-95 resolved in the contract; KL-94 decision recorded. No `src/` or `test/` changes; not pushed or merged.
+- **Built:** `stuck_minutes` in contract sections 4 (changelog), 9 and the Texify tool table, and in `tool-output.schema.json`, commit `059e50f` on `docs/tools-contract-v1-4` (from `main` `1ea62d2`). KL-95 resolved in the contract; KL-94 decision recorded. No `src/` or `test/` changes; not pushed or merged.
 - **Deliberately not done:** no code, wire version not bumped; Texify mapping and package pass-through are open (KL-94, KL-95).
 
 ### 2026-12-18 (local end-to-end against Texify, branch `test/tools-e2e-texify`)
