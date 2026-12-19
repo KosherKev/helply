@@ -35,7 +35,7 @@ This file said "not a git repository" and "28/28", but `git log` showed 9 commit
 
 ### 2026-12-19 Planner brief drafted; section 16 answered in chat
 - `docs/PLANNER_BRIEF.md` (agent F) is a draft for Kevin's review; nothing started. Needs the D8 cost and latency limits and real tickets before a live run.
-- Section 16 (masked recipients): Texify's `maskPhone` gives `***` plus the last 3 digits and `maskEmail` gives `a***@host`. A redaction test with these shapes is still Kevin's decision (KL-93 stays open).
+- Section 16 (masked recipients): Texify's `maskPhone` gives `***` plus the last 3 digits and `maskEmail` gives `a***@host`. Kevin approved the redaction test with 3 trailing digits as safe; added in `test/redact.test.js`, so KL-93 is closed.
 - Kevin approved pushing Helply `main`, asked Texify General to merge its unmerged Helply branches (tools stay off in production), and asked agent D for an F12 "late, not yet sent" wording check.
 
 ### 2026-12-18 Tools contract v1.0.4

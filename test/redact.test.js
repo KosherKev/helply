@@ -81,3 +81,22 @@ test("scrubText has no length cap but scrubString keeps its 400 cap", () => {
   assert.equal(scrubText(long).length, long.length);
   assert.ok(scrubString(long).length <= 401);
 });
+
+// Contract section 8 rule 7: a product-masked value passes through; redaction may only reduce, never add digits.
+test("Texify masked recipients (***123, a***@host) pass through unchanged", () => {
+  assert.equal(scrubString("***123"), "***123");
+  assert.equal(scrubString("***"), "***");
+  assert.equal(scrubString("a***@example.com"), "a***@example.com");
+  const out = redact({ failed_recipients: ["***123", "***456"], contact: "a***@example.com" });
+  assert.deepEqual(out.failed_recipients, ["***123", "***456"]);
+  assert.equal(out.contact, "a***@example.com");
+});
+
+test("a full number or email beside a masked one is still scrubbed, and no digits are added", () => {
+  const s = scrubString("failed ***123 but also 0241234567 and ama@example.com");
+  assert.ok(s.includes("***123"));
+  assert.ok(!s.includes("0241234567"));
+  assert.ok(!s.includes("ama@example.com"));
+  const digits = (x) => (x.match(/\d/g) || []).length;
+  assert.ok(digits(scrubString("***123")) <= digits("***123"));
+});
