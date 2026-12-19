@@ -36,7 +36,7 @@ const ALLOWED_FACTS = {
   get_account_standing: ["account_state", "email_verified", "sms_balance", "low_balance", "org_scope"],
   get_sender_id_status: ["name", "status_class", "since", "is_default", "name_matches_approved"],
   get_platform_status: ["sms_sending", "international_affected", "since", "kind"],
-  get_scheduled_status: ["scheduled_for", "state", "failure_class", "recipient_count"],
+  get_scheduled_status: ["scheduled_for", "state", "failure_class", "recipient_count", "stuck_minutes"],
 };
 const ALLOWED_EVIDENCE_KEYS = ["id", "product_id", "kind", "observed_at", "age_minutes", "expected_delay_minutes", "facts"];
 const digits = (s) => String(s).replace(/\D/g, "");

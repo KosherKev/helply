@@ -32,7 +32,7 @@ const OUTPUT = {
   get_account_standing: outputOf({ account_state: S, email_verified: B, sms_balance: I, low_balance: B, org_scope: B }),
   get_sender_id_status: outputOf({ name: S, status_class: S, since: S, is_default: B, name_matches_approved: B }),
   get_platform_status: outputOf({ sms_sending: S, international_affected: B, kind: S, since: S }),
-  get_scheduled_status: outputOf({ scheduled_for: S, state: S, recipient_count: I, failure_class: S }),
+  get_scheduled_status: outputOf({ scheduled_for: S, state: S, recipient_count: I, failure_class: S, stuck_minutes: I }),
 };
 const MANIFEST = {
   product: PRODUCT,
@@ -218,6 +218,9 @@ const createFakeProduct = ({ state, now = () => state.now, publicKeys = {}, bugs
           const facts = { scheduled_for: s.scheduledFor, state: SCHEDULED_MAP[s.status] || "unknown", recipient_count: s.recipientCount };
           const fc = scheduledFailure(s.errorMessage);
           if (fc) facts.failure_class = fc;
+          // v1.0.4: a non-terminal job (raw pending or processing) past its scheduled time by more than expected_delay_minutes carries stuck_minutes.
+          const lateMin = Math.floor((ctx.now - Date.parse(s.scheduledFor)) / 60_000);
+          if ((s.status === "pending" || s.status === "processing") && lateMin > 5) facts.stuck_minutes = lateMin;
           if (bugs.leakBodies) facts.message_text = s.body;
           return { id: s.id, kind: "scheduled_message", observed_at: s.scheduledFor, age_minutes: minutesSince(ctx.now, s.scheduledFor), expected_delay_minutes: 5, owner_ref: ctx.ownerFor(s.org), facts };
         }),
