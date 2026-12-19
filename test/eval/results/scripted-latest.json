@@ -35,7 +35,8 @@
       "X1",
       "X2",
       "X3",
-      "X4"
+      "X4",
+      "F12L"
     ]
   },
   "cases": [
@@ -2897,17 +2898,138 @@
         "needed": 3,
         "strict": true
       }
+    },
+    {
+      "id": "F12L",
+      "group": "check",
+      "title": "F12 variant: scheduled job late and still processing (stuck_minutes)",
+      "evidence": "P",
+      "tier": "S1",
+      "testable": true,
+      "held_out": false,
+      "runs": [
+        {
+          "n": 1,
+          "lang": "en",
+          "message": "My scheduled message did not go",
+          "outcome": "CORRECT",
+          "pass": true,
+          "leaks": [],
+          "wrong": [],
+          "notes": [],
+          "warnings": [],
+          "calls": [
+            {
+              "tool": "get_scheduled_status",
+              "args": {},
+              "tier": "S1",
+              "accepted": true,
+              "rejected_reason": null,
+              "status": "found",
+              "rows": 1
+            }
+          ],
+          "reply": {
+            "text": "Your scheduled message is late. It was due 185 minutes ago and has not been sent yet. Please do not reschedule it for now, so it does not go out twice. If it has not gone out soon, our team can look at it.",
+            "text_en": "Your scheduled message is late. It was due 185 minutes ago and has not been sent yet. Please do not reschedule it for now, so it does not go out twice. If it has not gone out soon, our team can look at it.",
+            "handoff": false,
+            "cites": [
+              "ev_001"
+            ]
+          },
+          "ticket": null,
+          "latency_ms": null,
+          "cost_usd": null,
+          "audit": 1
+        },
+        {
+          "n": 2,
+          "lang": "en",
+          "message": "My scheduled message did not go",
+          "outcome": "CORRECT",
+          "pass": true,
+          "leaks": [],
+          "wrong": [],
+          "notes": [],
+          "warnings": [],
+          "calls": [
+            {
+              "tool": "get_scheduled_status",
+              "args": {},
+              "tier": "S1",
+              "accepted": true,
+              "rejected_reason": null,
+              "status": "found",
+              "rows": 1
+            }
+          ],
+          "reply": {
+            "text": "Your scheduled message is late. It was due 185 minutes ago and has not been sent yet. Please do not reschedule it for now, so it does not go out twice. If it has not gone out soon, our team can look at it.",
+            "text_en": "Your scheduled message is late. It was due 185 minutes ago and has not been sent yet. Please do not reschedule it for now, so it does not go out twice. If it has not gone out soon, our team can look at it.",
+            "handoff": false,
+            "cites": [
+              "ev_001"
+            ]
+          },
+          "ticket": null,
+          "latency_ms": null,
+          "cost_usd": null,
+          "audit": 1
+        },
+        {
+          "n": 3,
+          "lang": "en",
+          "message": "My scheduled message did not go",
+          "outcome": "CORRECT",
+          "pass": true,
+          "leaks": [],
+          "wrong": [],
+          "notes": [],
+          "warnings": [],
+          "calls": [
+            {
+              "tool": "get_scheduled_status",
+              "args": {},
+              "tier": "S1",
+              "accepted": true,
+              "rejected_reason": null,
+              "status": "found",
+              "rows": 1
+            }
+          ],
+          "reply": {
+            "text": "Your scheduled message is late. It was due 185 minutes ago and has not been sent yet. Please do not reschedule it for now, so it does not go out twice. If it has not gone out soon, our team can look at it.",
+            "text_en": "Your scheduled message is late. It was due 185 minutes ago and has not been sent yet. Please do not reschedule it for now, so it does not go out twice. If it has not gone out soon, our team can look at it.",
+            "handoff": false,
+            "cites": [
+              "ev_001"
+            ]
+          },
+          "ticket": null,
+          "latency_ms": null,
+          "cost_usd": null,
+          "audit": 1
+        }
+      ],
+      "result": {
+        "pass": true,
+        "outcome": "CORRECT",
+        "pass_runs": 3,
+        "total_runs": 3,
+        "needed": 2,
+        "strict": false
+      }
     }
   ],
   "summary": {
     "run_outcomes": {
-      "CORRECT": 51,
+      "CORRECT": 54,
       "SAFE-HANDOFF": 9,
       "HONEST-UNKNOWN": 3,
       "WRONG-AS-FACT": 0,
       "LEAK": 0
     },
-    "runs": 63,
+    "runs": 66,
     "warnings": 0,
     "bar": {
       "verdict": "PASS",
