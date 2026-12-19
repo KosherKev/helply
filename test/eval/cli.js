@@ -9,6 +9,10 @@
  * Exit code 0 only when the pass bar verdict is PASS.
  */
 const path = require("node:path");
+const fs = require("node:fs");
+
+/** An answerer path is taken from the current directory, else from this folder (so `./answerers/planner.js` works from the repo root). */
+const resolveAnswerer = (p) => { const a = path.resolve(p); return fs.existsSync(a) ? a : path.resolve(__dirname, p); };
 
 const parseArgs = (argv) => {
   const out = { mode: "scripted", profile: "good", runs: Number(process.env.HELPLY_EVAL_RUNS || 3), variants: false, write: false, heldOut: false, strict: false, only: null, answerer: null, out: path.join(__dirname, "results") };
@@ -46,7 +50,7 @@ const main = async (argv = process.argv.slice(2), env = process.env) => {
   let name;
   if (args.mode === "live") {
     assertLiveAllowed(env);
-    if (args.answerer) { answerer = require(path.resolve(args.answerer)); name = `live:${path.basename(args.answerer)}`; if (typeof answerer !== "function") answerer = answerer.answerer; }
+    if (args.answerer) { answerer = require(resolveAnswerer(args.answerer)); name = `live:${path.basename(args.answerer)}`; if (typeof answerer !== "function") answerer = answerer.answerer; }
     else {
       const { createGemma } = require("../../src/llm/gemma");
       const { geminiBaseline } = require("./answerers/gemini-baseline");
@@ -56,7 +60,7 @@ const main = async (argv = process.argv.slice(2), env = process.env) => {
       name = `live:gemini-baseline:${llm.model}`;
     }
   } else if (args.answerer) {
-    answerer = require(path.resolve(args.answerer));
+    answerer = require(resolveAnswerer(args.answerer));
     if (typeof answerer !== "function") answerer = answerer.answerer;
     name = `scripted-mode:${path.basename(args.answerer)}`;
   } else {
