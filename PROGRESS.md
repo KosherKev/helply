@@ -33,6 +33,11 @@ This file said "not a git repository" and "28/28", but `git log` showed 9 commit
 
 ## Decisions log
 
+### 2026-12-19 Planner brief drafted; section 16 answered in chat
+- `docs/PLANNER_BRIEF.md` (agent F) is a draft for Kevin's review; nothing started. Needs the D8 cost and latency limits and real tickets before a live run.
+- Section 16 (masked recipients): Texify's `maskPhone` gives `***` plus the last 3 digits and `maskEmail` gives `a***@host`. A redaction test with these shapes is still Kevin's decision (KL-93 stays open).
+- Kevin approved pushing Helply `main`, asked Texify General to merge its unmerged Helply branches (tools stay off in production), and asked agent D for an F12 "late, not yet sent" wording check.
+
 ### 2026-12-18 Tools contract v1.0.4
 - Docs and schemas only; wire `contract_version` stays `"1.0"`. Kevin chose to keep the scheduled `state` enum and add an optional `stuck_minutes` fact (adapter-computed minutes past `scheduled_for`, only for non-terminal jobs later than `expected_delay_minutes`) rather than re-age scheduled jobs or add a `processing` state: smallest change, no enum break. Planner wording is fixed: "late, not yet sent, X minutes past its scheduled time". Also decided for KL-94: the contract stays strict and the package adds `maxLength` to enum string inputs.
 
