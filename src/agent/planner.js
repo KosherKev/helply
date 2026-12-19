@@ -129,6 +129,7 @@ const createPlanner = ({ llm, fallback, resolveTools, now = () => Date.now() }) 
     let stopReason = null;
     let rounds = 0;
     let stepUp = null;
+    let direct = null; // a no-lookup reply the model offered (ask for detail / hand off); never carries account claims
 
     for (let round = 1; round <= MAX_ROUNDS && !stopReason; round += 1) {
       let plan = null;
@@ -145,6 +146,7 @@ const createPlanner = ({ llm, fallback, resolveTools, now = () => Date.now() }) 
         stopReason = "model_error";
         break;
       }
+      if (plan && typeof plan === "object" && typeof plan.reply === "string" && plan.reply.trim() && !(Array.isArray(plan.calls) && plan.calls.length)) direct = { text: cleanReply(plan.reply, 400), handoff: plan.handoff === true };
       if (!plan || typeof plan !== "object" || plan.done === true || !Array.isArray(plan.calls) || !plan.calls.length) break;
 
       // Code decides what may run. Identity-shaped arguments, unknown tools and tools that already failed are dropped, not repaired.
@@ -189,6 +191,11 @@ const createPlanner = ({ llm, fallback, resolveTools, now = () => Date.now() }) 
     if (stopReason === "handoff_required") return fin({ outcome: "handoff", reason: "tier_s3", needsHuman: true, title: "Needs a person (restricted data)", reply: fallback.handoff });
 
     const usable = results.filter((r) => ["found", "partial", "none_found"].includes(r.status));
+    // No lookup ran and nothing failed: the model asked for detail or a person. Uncited by construction, so it may state no account facts (prompt rule).
+    if (!results.length && !stopReason) {
+      if (direct && direct.text) return fin({ outcome: "direct", needsHuman: direct.handoff, title: direct.handoff ? "Needs a person" : undefined, reason: "no_lookup", reply: direct.handoff ? `${direct.text} I have passed this to our team.`.slice(0, REPLY_MAX) : direct.text });
+      return fin({ outcome: "handoff", reason: "no_lookup", needsHuman: true, title: "No lookup could help", reply: fallback.handoff });
+    }
     if (!usable.length) return fin({ outcome: "tools_down", reason: stopReason || "no_results", needsHuman: true, title: "Tool lookup unavailable", reply: fallback.logsDown });
 
     // Nothing matched: say what was checked, never that it did not happen (contract section 8 rule 8).
@@ -197,7 +204,7 @@ const createPlanner = ({ llm, fallback, resolveTools, now = () => Date.now() }) 
       const win = usable.map((r) => r.coverage && r.coverage.window_hours).filter(Number.isInteger)[0];
       return fin({
         outcome: "none_found", needsHuman: true, title: "No matching activity found",
-        reply: `I looked${checked.length ? ` at ${checked.join(" and ")}` : ""}${win ? ` for the last ${win} hours` : ""} and nothing matched what you described, which does not mean it did not happen. I have passed this to our team to check.`,
+        reply: `I can only look at your own account. I looked${checked.length ? ` at ${checked.join(" and ")}` : ""}${win ? ` for the last ${win} hours` : ""} and could not find anything matching what you described, which does not mean it did not happen. I have passed this to our team to check.`,
       });
     }
 

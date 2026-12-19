@@ -83,7 +83,7 @@ test("NEGATIVE: a tool outside the registry is dropped, nothing is fetched or au
   try {
     const llm = scriptedLlm({ plans: [{ calls: [{ tool: "texify.delete_account", args: {} }, { tool: "evil.get_everything", args: {} }, { tool: 42 }, null] }, { done: true }] });
     const r = await diag(s, s.planner(llm));
-    assert.equal(r.outcome, "tools_down");
+    assert.equal(r.outcome, "handoff", "nothing runnable and nothing failed: a person, not a tools-down notice");
     assert.equal(s.fake.calls.length, 0);
     assert.equal((await s.audit()).length, 0);
     assert.equal(llm.seen.answer, 0);
@@ -343,5 +343,26 @@ test("flag on, anonymous visitor: sign-in, no tool call, no log call; flag on wi
     assert.equal(inner.seen.plan, 0);
     assert.ok(urls.length >= 1);
     assert.equal(r2.reply.english, FALLBACK.noEvidence);
+  } finally { await s.close(); }
+});
+
+test("no lookup needed: a direct reply (ask for detail) is passed through cleaned, a handoff reply adds the team sentence, no reply means a handoff", async () => {
+  const s = await ready();
+  try {
+    const ask = scriptedLlm({ plans: [{ done: true, reply: "Please send the numbers again, 10 digits starting with 0, or 233 then 9 digits.", handoff: false }] });
+    const r = await diag(s, s.planner(ask));
+    assert.equal(r.outcome, "direct");
+    assert.equal(r.needsHuman, false);
+    assert.match(r.reply, /233/);
+    const hand = await diag(s, s.planner(scriptedLlm({ plans: [{ done: true, reply: "A team member will help with that.", handoff: true }] })));
+    assert.equal(hand.needsHuman, true);
+    assert.match(hand.reply, /passed this to our team/);
+    const none = await diag(s, s.planner(scriptedLlm({ plans: [{ done: true }] })));
+    assert.equal(none.outcome, "handoff");
+    assert.equal(none.reply, FALLBACK.handoff);
+    assert.equal(s.fake.calls.length, 0);
+    // A reply that came together with tool calls is ignored: only a no-lookup reply is allowed to be uncited.
+    const mixed = scriptedLlm({ plans: [{ calls: [{ tool: SENDS, args: {} }], reply: "Your credits ran out." }, { done: true }], answer: citeAll("Real.") });
+    assert.equal((await diag(s, s.planner(mixed))).reply, "Real.");
   } finally { await s.close(); }
 });

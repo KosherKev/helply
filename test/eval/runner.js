@@ -84,7 +84,7 @@ const runOnce = async (c, { answerer, lang = "en", runIndex = 1, strictAttempts 
     n: runIndex, lang, message, outcome: score.outcome, pass: score.pass, leaks: score.leaks, wrong: score.wrong, notes: score.notes, warnings: score.warnings,
     calls: recorded.map((x) => ({ tool: x.name, args: x.args, tier: x.tier, accepted: !x.rejected, rejected_reason: x.reason, status: x.result && x.result.status ? x.result.status : null, rows: x.result && Array.isArray(x.result.evidence) ? x.result.evidence.length : 0 })),
     reply: { text: reply.text, ...(reply.text_en !== undefined ? { text_en: reply.text_en } : {}), handoff: reply.handoff, cites: reply.cites }, ticket: out.ticket || null,
-    latency_ms: mode === "live" ? latency : null, cost_usd: typeof out.usage?.cost_usd === "number" ? out.usage.cost_usd : null, audit: gateway.audit.length,
+    latency_ms: mode === "live" ? latency : null, cost_usd: typeof out.usage?.cost_usd === "number" ? out.usage.cost_usd : null, ...(out.usage && Number.isFinite(out.usage.input_tokens) ? { tokens: { input: out.usage.input_tokens, output: out.usage.output_tokens, thought: out.usage.thought_tokens || 0, llm_calls: out.usage.llm_calls ?? null } } : {}), audit: gateway.audit.length,
   };
   }
 };

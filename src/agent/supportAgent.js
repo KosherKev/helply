@@ -203,6 +203,8 @@ const createSupportAgent = ({ config, llm, language, store, fetchImpl = fetch, n
             rootCause = { summary: dx.rootCause, suggestedFix: dx.suggestedFix, citedLines: ids, confidence: round2(clamp01(dx.confidence)) };
             ticket = await S.recordTicket({ conversationId, title: (dx.rootCause || "Tool diagnosis").slice(0, 120), userId: identity.claims.userId, language: u.language, customerMessage: english, replyEnglish, rootCause,
               evidence: dx.evidence.map((e) => (dx.internal[e.id] ? { ...e, internal: dx.internal[e.id] } : e)), status: needsHuman ? "needs_human" : "open" });
+          } else if (dx.outcome === "direct" && !dx.needsHuman) {
+            // The customer is asked for more detail: nothing to ticket yet.
           } else {
             ticket = await S.recordTicket({ conversationId, title: dx.title || "Tool lookup needs a person", userId: identity.claims.userId, language: u.language, customerMessage: english, replyEnglish, evidence: (dx.evidenceRows || []).slice(0, 5), status: "needs_human" });
           }
