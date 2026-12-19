@@ -1,6 +1,6 @@
 # Brief: agent F, the tool planner
 
-Status: DRAFT for Kevin's review. Nothing here has been started.
+Status: approved by Kevin 2026-12-19; started with the pricing addition below.
 
 ## Goal
 
@@ -47,6 +47,15 @@ Scripted known-good answers already score 17 of 17 through the real executor. **
 - **D8 limits**: cost and latency per diagnosis. Current guess is 10 s and 1 US cent. Kevin sets the real numbers; until then the planner records both per conversation and reports them without enforcing.
 - Real Texify tickets to replace the `[GUESS]` rows in `docs/eval/TEXIFY_FAILURES.md`.
 
+## Pricing study (added by Kevin, 2026-12-19)
+
+Alongside the planner, research what the AI we use costs and what Helply (and ChatFlow, which uses the same model path) could charge to make a profit.
+
+- Find the current published prices from the provider's own pricing pages (model per 1M input and output tokens, any free tier, caching, batch, and translation or speech costs if Khaya or another language service is billed). Record the source URL and the date read. Use primary sources only.
+- From the live run, measure tokens in and out per message and per diagnosis (understand, planner rounds, answer, translate out). Compute cost per message and per diagnosis at today's prices, and at 2x token use as a safety margin.
+- Propose price points for Helply and for ChatFlow: a per-conversation or per-seat structure, with margin at low, expected and heavy use, and the break-even volume. Show the workings in a table. Flag every assumption, and mark anything not measured as an estimate.
+- Write it to `docs/PRICING_STUDY.md`. Do not state it as a decision: Kevin sets prices. Do not include any personal or customer data, and send no project details to outside services; web searches use only public pricing terms.
+
 ## Deliverables
 
-Branch with the planner, flag, tests, eval answerer; a results file in `test/eval/results/`; a short report: the table, per-case failures with the answer text, measured cost and latency per diagnosis, and anything in the contract you wished were different.
+Branch with the planner, flag, tests, eval answerer; a results file in `test/eval/results/`; `docs/PRICING_STUDY.md`; a short report: the table, per-case failures with the answer text, measured cost and latency per diagnosis, and anything in the contract you wished were different.
