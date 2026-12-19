@@ -393,7 +393,7 @@ This file said "not a git repository" and "28/28", but `git log` showed 9 commit
 ## Changelog
 
 ### 2026-12-19 (eval check F12L, agent D, branch `test/eval-f12-late-wording`)
-- **Built:** F12L case, `stuck_minutes` in the fake product and scorer allow-list, `test/eval/f12-late.test.js` (6 tests: good answer and the negatives on both gateways, the fake product's `stuck_minutes` rules, and the executor passing it through), results regenerated. `src/` untouched. Commits `b9c05ab`, `7e82ab0`, then this PROGRESS commit.
+- **Built:** F12L case, `stuck_minutes` in the fake product and scorer allow-list, `test/eval/f12-late.test.js` (6 tests: good answer and the negatives on both gateways, the fake product's `stuck_minutes` rules, and the executor passing it through), results regenerated. `src/` untouched. Commits `d22f003`, `25b2023`, then this PROGRESS commit (`e2fad6d`).
 - **Verified:** `npm test` 310 tests, 307 pass, 3 skipped, 0 fail; `HELPLY_TEST_DATABASE_URL=postgres://localhost/helply_test npm run test:pg` 310 of 310. Real-executor eval still 17 of 17.
 - **Not done:** no merge or push; KL-98.
 
