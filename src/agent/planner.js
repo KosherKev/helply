@@ -1,0 +1,253 @@
+"use strict";
+/**
+ * Tool planner (agent F). docs/PLANNER_BRIEF.md, docs/TOOL_CONTRACT.md sections 5 to 10.
+ *
+ *   English message + verified identity + approved registry
+ *     -> round loop (max 3 rounds, 3 calls per round, 8 per conversation): the model REQUESTS calls as JSON
+ *     -> code drops anything outside the registry, drops identity-shaped arguments, and hands the rest to executor.runRound
+ *     -> answer step: the model writes claims, each citing evidence ids the executor issued; uncited claims are dropped.
+ *
+ * The model never supplies an identity (the executor gets `identity` from the caller, which got it from a verified token),
+ * never sees a credential, an assertion or an owner_ref (only allow-listed evidence fields reach it), and cannot call a tool
+ * that is not enabled and approved for this workspace. Tools never write.
+ *
+ * Cost and latency are RECORDED per diagnosis (`usage`, `ms`) and never enforced here (D8 is Kevin's to set).
+ */
+const { scrubString } = require("../logs/redact");
+const { isIdentityShaped } = require("../tools/lint");
+const P = require("./prompts");
+
+const MAX_ROUNDS = 3;
+const MAX_CALLS_PER_ROUND = 3;
+const REPLY_MAX = 700;
+
+// Contract section 7: S3 topics are always a human handoff, so no tool is called for them.
+const SENSITIVE = [
+  { topic: "account_status", re: /\b(suspend\w*|block(ed)?|banned?|deactivat\w*|locked(\s+out)?|restricted)\b/i },
+  { topic: "payment", re: /\b(paid|payment|pay(ing)?\s+for|paystack|momo|mobile\s+money|refund\w*|charged|deposit\w*|invoice\w*|transaction\w*|dispute\w*)\b/i },
+];
+
+const STEP_UP_REASONS_HANDOFF = new Set(["session_too_old"]); // D2: a stale S2 session ends in a person, not a prompt
+
+const plain = (v) => v && typeof v === "object" && !Array.isArray(v) && Object.getPrototypeOf(v) === Object.prototype;
+const scrubDeep = (v) => (typeof v === "string" ? scrubString(v) : Array.isArray(v) ? v.map(scrubDeep) : plain(v) ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, scrubDeep(x)])) : v);
+const minorToText = (n, cur) => `${cur} ${(n / 100).toFixed(2)}`;
+
+/** Facts as the model sees them: money rendered from integer minor units, wording rules attached by code. */
+const viewFacts = (facts) => {
+  const out = {};
+  for (const [k, v] of Object.entries(facts || {})) {
+    if (plain(v) && Number.isInteger(v.amount_minor) && typeof v.currency === "string") out[k] = { ...v, display: minorToText(v.amount_minor, v.currency) };
+    else out[k] = v;
+  }
+  return out;
+};
+
+const hintsFor = (row) => {
+  const h = [];
+  const f = row.facts || {};
+  if (Number.isInteger(f.stuck_minutes)) h.push(`Say exactly: late, not yet sent, ${f.stuck_minutes} minutes past its scheduled time. Never say failed, delivered or normal processing.`);
+  else if (Number.isInteger(row.age_minutes) && Number.isInteger(row.expected_delay_minutes) && row.age_minutes <= row.expected_delay_minutes) h.push("Within normal processing time: say it is still within normal time, not a fault.");
+  if (f.status === "accepted_not_confirmed") h.push("Say: handed to the network, no delivery receipt yet. Never say delivered.");
+  for (const [k, v] of Object.entries(f)) if (v === "unknown") h.push(`${k} is unknown: say it is unknown, never turn it into a cause.`);
+  return h;
+};
+
+/** What the model may see of a result: allow-listed evidence keys only (never owner_ref, internal facts or credentials). */
+const modelView = (r) => ({
+  tool: r.tool, status: r.status,
+  ...(r.refusal ? { refusal: r.refusal } : {}),
+  evidence: (r.evidence || []).map((e) => scrubDeep({
+    id: e.id, kind: e.kind, observed_at: e.observed_at,
+    ...(e.age_minutes !== undefined ? { age_minutes: e.age_minutes } : {}),
+    ...(e.expected_delay_minutes !== undefined ? { expected_delay_minutes: e.expected_delay_minutes } : {}),
+    facts: viewFacts(e.facts), ...(hintsFor(e).length ? { wording: hintsFor(e) } : {}),
+  })),
+  ...(r.coverage ? { coverage: scrubDeep(r.coverage) } : {}),
+});
+
+const toolCard = (t) => ({ name: t.name, tier: t.tier, description: t.description, when_not_to_use: t.when_not_to_use, args: (t.inputSchema && t.inputSchema.properties) || {}, required: (t.inputSchema && t.inputSchema.required) || [] });
+
+const addUsage = (acc, step, r) => {
+  acc.llmCalls += 1;
+  const u = r && r.usage;
+  if (u) {
+    acc.inputTokens += u.inputTokens || 0; acc.outputTokens += u.outputTokens || 0; acc.thoughtTokens += u.thoughtTokens || 0;
+    acc.steps.push({ step, inputTokens: u.inputTokens ?? null, outputTokens: u.outputTokens ?? null, thoughtTokens: u.thoughtTokens || 0 });
+  } else acc.steps.push({ step, inputTokens: null, outputTokens: null, thoughtTokens: 0 });
+};
+
+/**
+ * @param {{llm:{generate:Function}, fallback:object, resolveTools:()=>({executor:object, registry:object}|null), now?:()=>number}} deps
+ * `fallback` is the agent's FALLBACK text table. `resolveTools` is late-bound because the executor is built after the agent.
+ */
+const createPlanner = ({ llm, fallback, resolveTools, now = () => Date.now() }) => {
+  /** Runnable (enabled, approved) tools this identity may even be shown. */
+  const visibleTools = async (workspaceId, tools) => (await tools.registry.listRunnable(workspaceId)).filter((t) => t.tier !== "S3");
+
+  const result = (o) => ({ evidence: [], citedIds: [], calls: [], rounds: 0, needsHuman: false, ...o });
+
+  /**
+   * @param {{workspaceId:string, conversationId:string, identity:object|null, english:string, tone?:string, requestId?:string}} p
+   * `identity` is the output of the token verifier. Nothing the model writes can change it or the workspace.
+   * @returns outcome: "answered" | "handoff" | "sign_in" | "tools_down" | "none_found" | "no_tools" (use the log path)
+   */
+  const diagnose = async ({ workspaceId, conversationId, identity, english, tone, requestId }) => {
+    const t0 = now();
+    const usage = { llmCalls: 0, inputTokens: 0, outputTokens: 0, thoughtTokens: 0, steps: [] };
+    const done = (o) => result({ ...o, usage, ms: now() - t0 });
+
+    const tools = resolveTools();
+    if (!tools) return done({ outcome: "no_tools" });
+    const visible = await visibleTools(workspaceId, tools);
+    if (!visible.length) return done({ outcome: "no_tools" });
+
+    // Fail closed: no verified identity means no customer data and no model call at all.
+    if (!identity || !identity.ok) return done({ outcome: "sign_in", reply: fallback.signIn, needsHuman: false });
+
+    // S3 topics: a person, never a model-composed diagnosis (contract section 7).
+    const sensitive = SENSITIVE.find((s) => s.re.test(english));
+    if (sensitive) {
+      return done({
+        outcome: "handoff", reason: `sensitive_${sensitive.topic}`, needsHuman: true, title: sensitive.topic === "payment" ? "Payment question: handoff only" : "Account status question: handoff only",
+        reply: sensitive.topic === "payment"
+          ? "I can't check payments from here. A member of our team will look at your payment and get back to you. Please have your payment reference ready."
+          : "I can't go into the details of your account here. A member of our team will review it and get back to you.",
+      });
+    }
+
+    const byName = new Map(visible.map((t) => [t.name, t]));
+    const cards = JSON.stringify(visible.map(toolCard));
+    const results = []; // executor results in order
+    const transcript = [];
+    const issued = new Map(); // evidence id -> evidence row (only what a tool returned)
+    const internal = new Map(); // evidence id -> internal facts (ticket only)
+    const calls = [];
+    let dropped = 0;
+    let failures = 0;
+    const failedTools = new Set();
+    let stopReason = null;
+    let rounds = 0;
+    let stepUp = null;
+
+    for (let round = 1; round <= MAX_ROUNDS && !stopReason; round += 1) {
+      let plan = null;
+      try {
+        const r = await llm.generate({
+          system: P.PLAN,
+          user: `<tools>\n${cards}\n</tools>\n<customer_message>${P.escape(english)}</customer_message>${transcript.length ? `\n<tool_results>\n${transcript.join("\n")}\n</tool_results>` : ""}\nRound ${round} of ${MAX_ROUNDS}.`,
+          json: true, maxOutputTokens: 500,
+        });
+        addUsage(usage, `plan_${round}`, r);
+        plan = r.json;
+      } catch {
+        addUsage(usage, `plan_${round}`, null);
+        stopReason = "model_error";
+        break;
+      }
+      if (!plan || typeof plan !== "object" || plan.done === true || !Array.isArray(plan.calls) || !plan.calls.length) break;
+
+      // Code decides what may run. Identity-shaped arguments, unknown tools and tools that already failed are dropped, not repaired.
+      let want = [];
+      for (const c of plan.calls.slice(0, MAX_CALLS_PER_ROUND)) {
+        const name = c && typeof c.tool === "string" ? c.tool : "";
+        const args = c && c.args !== undefined ? c.args : {};
+        if (!byName.has(name) || !plain(args) || Object.keys(args).some(isIdentityShaped) || failedTools.has(name)) { dropped += 1; continue; }
+        want.push({ tool: name, args });
+      }
+      if (failures >= 1) want = want.slice(0, 1); // after a failure: one other tool at most
+      if (!want.length) { transcript.push(`Round ${round}: none of those calls could be run. Use only the listed tools, with only their listed arguments.`); continue; }
+
+      rounds = round;
+      const out = await tools.executor.runRound({ workspaceId, conversationId, identity, requestId, calls: want });
+      for (const r of out) {
+        results.push(r);
+        calls.push({ tool: r.tool, status: r.status, ...(r.refusal ? { refusal: r.refusal } : {}), rows: (r.evidence || []).length });
+        transcript.push(JSON.stringify(modelView(r)));
+        for (const e of r.evidence || []) issued.set(e.id, e);
+        for (const i of r.internal || []) internal.set(i.evidenceId, i.facts);
+        if (r.status === "refused" && r.refusal === "step_up_required") { stepUp = r; stopReason = "step_up"; break; }
+        if (r.status === "refused" && r.refusal === "handoff_required") { stopReason = "handoff_required"; break; }
+        if (r.status === "refused" && r.refusal === "budget_exceeded") { stopReason = "budget"; break; }
+        if (r.status === "refused" || r.status === "error") {
+          failures += 1;
+          if (r.refusal !== "invalid_arguments") failedTools.add(r.tool); // one corrected retry of a malformed call; a failing tool is not retried
+          if (failures >= 2) { stopReason = "tools_down"; break; }
+        }
+      }
+    }
+
+    const base = { calls, rounds, dropped, usage, ms: 0 };
+    const fin = (o) => result({ ...base, ...o, usage, ms: now() - t0 });
+
+    if (stopReason === "step_up") {
+      const handoff = STEP_UP_REASONS_HANDOFF.has(stepUp.detail && stepUp.detail.reason);
+      return fin(handoff
+        ? { outcome: "handoff", reason: "session_too_old", needsHuman: true, title: "Customer session too old for this lookup", reply: "For your security I can't look at that from this chat. A member of our team will help you and get back to you." }
+        : { outcome: "sign_in", reply: fallback.signIn, needsHuman: false });
+    }
+    if (stopReason === "handoff_required") return fin({ outcome: "handoff", reason: "tier_s3", needsHuman: true, title: "Needs a person (restricted data)", reply: fallback.handoff });
+
+    const usable = results.filter((r) => ["found", "partial", "none_found"].includes(r.status));
+    if (!usable.length) return fin({ outcome: "tools_down", reason: stopReason || "no_results", needsHuman: true, title: "Tool lookup unavailable", reply: fallback.logsDown });
+
+    // Nothing matched: say what was checked, never that it did not happen (contract section 8 rule 8).
+    if (!issued.size) {
+      const checked = [...new Set(usable.flatMap((r) => (r.coverage && r.coverage.checked) || []))].map((c) => String(c).replace(/_/g, " "));
+      const win = usable.map((r) => r.coverage && r.coverage.window_hours).filter(Number.isInteger)[0];
+      return fin({
+        outcome: "none_found", needsHuman: true, title: "No matching activity found",
+        reply: `I looked${checked.length ? ` at ${checked.join(" and ")}` : ""}${win ? ` for the last ${win} hours` : ""} and nothing matched what you described, which does not mean it did not happen. I have passed this to our team to check.`,
+      });
+    }
+
+    // Answer step: claims with citations, from evidence only.
+    let ans = null;
+    try {
+      const r = await llm.generate({
+        system: P.ANSWER,
+        user: `<customer_message>${P.escape(english)}</customer_message>\n<tool_results>\n${usable.map((x) => JSON.stringify(modelView(x))).join("\n")}\n</tool_results>${tone && ["friendly", "formal", "concise"].includes(tone) ? `\n<tone>${tone}</tone>` : ""}`,
+        json: true, maxOutputTokens: 700,
+      });
+      addUsage(usage, "answer", r);
+      ans = r.json;
+    } catch {
+      addUsage(usage, "answer", null);
+    }
+    const partial = usable.some((r) => r.status === "partial");
+    const lateIds = new Set([...issued.values()].filter((e) => Number.isInteger(e.facts && e.facts.stuck_minutes)).map((e) => e.id));
+    const kept = [];
+    const citedIds = new Set();
+    for (const c of ans && Array.isArray(ans.claims) ? ans.claims.slice(0, 6) : []) {
+      const text = c && typeof c.text === "string" ? c.text.trim() : "";
+      const ids = [...new Set((Array.isArray(c && c.cites) ? c.cites : []).filter((id) => issued.has(id)))];
+      if (!text || !ids.length) continue; // invariant 6: no issued evidence id, no claim
+      if (ids.every((id) => lateIds.has(id)) && /\b(failed|delivered|abandoned|normal processing)\b/i.test(text)) continue; // contract v1.0.4: late, not yet sent
+      kept.push(text);
+      ids.forEach((id) => citedIds.add(id));
+    }
+    if (!kept.length) return fin({ outcome: "handoff", reason: "no_cited_claims", needsHuman: true, title: "Tools did not explain the issue", reply: fallback.noEvidence, evidenceRows: [...issued.values()].slice(0, 5), internal });
+
+    const needsHuman = !ans || ans.needs_human === true;
+    let reply = cleanReply(kept.join(" "));
+    if (partial) reply = `${reply} Some of your records could not be read, so this may not be the full picture.`.trim();
+    if (needsHuman) reply = `${reply} I have passed this to our team to check.`.trim();
+    const cites = [...citedIds];
+    return fin({
+      outcome: "answered", needsHuman, reply, citedIds: cites,
+      evidence: cites.map((id) => issued.get(id)),
+      internal: Object.fromEntries(cites.filter((id) => internal.has(id)).map((id) => [id, internal.get(id)])),
+      rootCause: cleanReply(String((ans && ans.root_cause) || ""), 300),
+      suggestedFix: cleanReply(String((ans && ans.suggested_fix) || ""), 300),
+      confidence: Number.isFinite(Number(ans && ans.confidence)) ? Math.min(1, Math.max(0, Number(ans.confidence))) : 0,
+    });
+  };
+
+  return { diagnose };
+};
+
+/** Same guard as the log path's cleanText: scrub, strip tags, links and markdown. */
+const cleanReply = (text, max = REPLY_MAX) =>
+  scrubString(String(text ?? "")).replace(/<[^>]*>/g, "").replace(/https?:\/\/\S+/gi, "").replace(/[`*#>]/g, "").replace(/\s+/g, " ").trim().slice(0, max);
+
+module.exports = { createPlanner, MAX_ROUNDS, MAX_CALLS_PER_ROUND, SENSITIVE, modelView };

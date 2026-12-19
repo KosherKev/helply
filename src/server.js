@@ -42,7 +42,7 @@ const buildApp = (config = load(), overrides = {}) => {
   const webhooks = overrides.webhooks || createWebhookService({ repo, vault, sendOptions: { allowHttp: config.allowInsecureWebhooks } });
   const auth = createAuth({ repo, config, defaultWorkspaceId: DEFAULT_WORKSPACE_ID });
   const loginGuard = createLoginGuard();
-  const agent = overrides.agent || createSupportAgent({ config, llm, language, store, fetchImpl });
+  const agent = overrides.agent || createSupportAgent({ config, llm, language, store, fetchImpl, resolveTools: () => (ctx.tools ? { executor: ctx.tools.executor, registry: ctx.tools.registry } : null) });
 
   // The default workspace backs single-tenant self-hosting and the demo (env-configured secret and log source).
   const defaultEnabled = config.demoMode || Boolean(config.jwtSecret) || Boolean(config.consoleKey);

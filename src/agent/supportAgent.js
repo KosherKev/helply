@@ -10,6 +10,7 @@ const { scrubString, scrubText } = require("../logs/redact");
 const { similarity } = require("../language");
 const { HttpError } = require("../errors");
 const P = require("./prompts");
+const { createPlanner } = require("./planner");
 
 const FALLBACK = {
   handoff: "I will pass this to a team member, and they will reply as soon as they can.",
@@ -43,7 +44,8 @@ const cleanText = (text, max = 400) =>
     .trim()
     .slice(0, max);
 
-const createSupportAgent = ({ config, llm, language, store, fetchImpl = fetch, now = () => Date.now() }) => {
+const createSupportAgent = ({ config, llm, language, store, fetchImpl = fetch, now = () => Date.now(), resolveTools = () => null }) => {
+  const planner = createPlanner({ llm, fallback: FALLBACK, resolveTools, now });
   const understand = async (message, hint, history = []) => {
     const fallback = { language: LANGS.has(hint) ? hint : "en", english: message, intent: "general_question", hints: {} };
     try {
@@ -56,6 +58,7 @@ const createSupportAgent = ({ config, llm, language, store, fetchImpl = fetch, n
       const j = r.json;
       if (!j || typeof j !== "object") return fallback;
       return {
+        tokens: r.usage ? { in: r.usage.inputTokens, out: r.usage.outputTokens, thoughts: r.usage.thoughtTokens } : undefined,
         language: LANGS.has(j.language) ? j.language : fallback.language,
         english: typeof j.english === "string" && j.english.trim() ? j.english.trim().slice(0, 1200) : message,
         // The model may only call something a greeting when the whole message is short.
@@ -147,7 +150,7 @@ const createSupportAgent = ({ config, llm, language, store, fetchImpl = fetch, n
     mark("identity", { verified: identity.ok, ...(identity.ok ? {} : { reason: identity.reason }) });
 
     const u = await understand(message, languageHint, (ctx.history || []).slice(-6).map((h) => ({ ...h, text: scrubText(h.text) })));
-    mark("understand", { language: u.language, intent: u.intent, model: llm.model });
+    mark("understand", { language: u.language, intent: u.intent, model: llm.model, ...(u.tokens ? { tokens: u.tokens } : {}) });
 
     let english = u.english;
     if (u.language !== "en") {
@@ -186,60 +189,79 @@ const createSupportAgent = ({ config, llm, language, store, fetchImpl = fetch, n
         replyEnglish = FALLBACK.signIn;
         requiresAuth = true;
       } else {
-        let ev = null;
-        try {
-          ev = await buildEvidence({
-            cls,
-            userId: identity.claims.userId, // verified identity only
-            hints: u.hints,
-            now: now(),
-            fetchImpl,
-            maxLines: config.limits.evidenceLines,
-            queryLimit: config.limits.logQueryLimit,
-          });
-          mark("logs", { fetched: ev.meta.fetched, kept: ev.meta.kept, droppedForScope: ev.meta.droppedForScope });
-          (await audit({ action: "log_lookup", detail: { userId: identity.claims.userId, conversationId, fetched: ev.meta.fetched, kept: ev.meta.kept, droppedForScope: ev.meta.droppedForScope } }));
-        } catch (err) {
-          mark("logs", { error: err.name });
-          (await audit({ action: "log_lookup", detail: { userId: identity.claims.userId, conversationId, error: err.name } }));
-        }
-
-        if (!ev) {
-          replyEnglish = FALLBACK.logsDown;
-          needsHuman = true;
-          ticket = await S.recordTicket({ conversationId, title: "Log lookup unavailable", userId: identity.claims.userId, language: u.language, customerMessage: english, replyEnglish, status: "needs_human" });
-        } else if (!ev.lines.length) {
-          replyEnglish = FALLBACK.noEvidence;
-          needsHuman = true;
-          ticket = await S.recordTicket({ conversationId, title: "No matching activity found", userId: identity.claims.userId, language: u.language, customerMessage: english, replyEnglish, status: "needs_human" });
-        } else {
-          const matches = matchPlaybooks(ctx.playbooks, ev.lines);
-          const ex = await explainFromLogs(english, ev, ctx.tone, matches);
-          if (ex.found) {
-            const cites = new Set(ex.citedLines);
-            if (matches.some((m) => cites.has(m.lineId) && m.pb.alwaysHandoff)) ex.needsHuman = true;
-            if (typeof rules.minConfidence === "number" && ex.confidence < rules.minConfidence) ex.needsHuman = true;
-          }
-          mark("explain", { found: ex.found, model: llm.model });
-          if (ex.found) {
-            evidence = ev.lines.filter((l) => ex.citedLines.includes(l.id));
-            rootCause = { summary: ex.rootCause, suggestedFix: ex.suggestedFix, citedLines: ex.citedLines, confidence: ex.confidence };
-            replyEnglish = ex.customerReply;
-            needsHuman = ex.needsHuman;
-            ticket = await S.recordTicket({ conversationId,
-              title: ex.rootCause.slice(0, 120),
-              userId: identity.claims.userId,
-              language: u.language,
-              customerMessage: english,
-              replyEnglish,
-              rootCause,
-              evidence,
-              status: ex.needsHuman ? "needs_human" : "open",
-            });
+        const dx = ctx.diagnosticTools && planner ? await planner.diagnose({ workspaceId: ctx.workspaceId, conversationId, identity, english, tone: ctx.tone, requestId: ctx.requestId }) : null;
+        if (dx && dx.outcome !== "no_tools") {
+          mark("tools", { outcome: dx.outcome, reason: dx.reason, calls: dx.calls.length, rounds: dx.rounds, dropped: dx.dropped, tokens: { in: dx.usage.inputTokens, out: dx.usage.outputTokens, thoughts: dx.usage.thoughtTokens, llmCalls: dx.usage.llmCalls }, ms: dx.ms, model: llm.model });
+          (await audit({ action: "tool_diagnosis", detail: { userId: identity.claims.userId, conversationId, outcome: dx.outcome, calls: dx.calls, rounds: dx.rounds } }));
+          replyEnglish = dx.reply;
+          needsHuman = dx.needsHuman;
+          if (dx.outcome === "sign_in") {
+            requiresAuth = true;
+          } else if (dx.outcome === "answered") {
+            const ids = dx.citedIds;
+            evidence = dx.evidence.map((e) => ({ ...e }));
+            rootCause = { summary: dx.rootCause, suggestedFix: dx.suggestedFix, citedLines: ids, confidence: round2(clamp01(dx.confidence)) };
+            ticket = await S.recordTicket({ conversationId, title: (dx.rootCause || "Tool diagnosis").slice(0, 120), userId: identity.claims.userId, language: u.language, customerMessage: english, replyEnglish, rootCause,
+              evidence: dx.evidence.map((e) => (dx.internal[e.id] ? { ...e, internal: dx.internal[e.id] } : e)), status: needsHuman ? "needs_human" : "open" });
           } else {
+            ticket = await S.recordTicket({ conversationId, title: dx.title || "Tool lookup needs a person", userId: identity.claims.userId, language: u.language, customerMessage: english, replyEnglish, evidence: (dx.evidenceRows || []).slice(0, 5), status: "needs_human" });
+          }
+        } else {
+          let ev = null;
+          try {
+            ev = await buildEvidence({
+              cls,
+              userId: identity.claims.userId, // verified identity only
+              hints: u.hints,
+              now: now(),
+              fetchImpl,
+              maxLines: config.limits.evidenceLines,
+              queryLimit: config.limits.logQueryLimit,
+            });
+            mark("logs", { fetched: ev.meta.fetched, kept: ev.meta.kept, droppedForScope: ev.meta.droppedForScope });
+            (await audit({ action: "log_lookup", detail: { userId: identity.claims.userId, conversationId, fetched: ev.meta.fetched, kept: ev.meta.kept, droppedForScope: ev.meta.droppedForScope } }));
+          } catch (err) {
+            mark("logs", { error: err.name });
+            (await audit({ action: "log_lookup", detail: { userId: identity.claims.userId, conversationId, error: err.name } }));
+          }
+
+          if (!ev) {
+            replyEnglish = FALLBACK.logsDown;
+            needsHuman = true;
+            ticket = await S.recordTicket({ conversationId, title: "Log lookup unavailable", userId: identity.claims.userId, language: u.language, customerMessage: english, replyEnglish, status: "needs_human" });
+          } else if (!ev.lines.length) {
             replyEnglish = FALLBACK.noEvidence;
             needsHuman = true;
-            ticket = await S.recordTicket({ conversationId, title: "Logs did not explain the issue", userId: identity.claims.userId, language: u.language, customerMessage: english, replyEnglish, evidence: ev.lines.slice(0, 5), status: "needs_human" });
+            ticket = await S.recordTicket({ conversationId, title: "No matching activity found", userId: identity.claims.userId, language: u.language, customerMessage: english, replyEnglish, status: "needs_human" });
+          } else {
+            const matches = matchPlaybooks(ctx.playbooks, ev.lines);
+            const ex = await explainFromLogs(english, ev, ctx.tone, matches);
+            if (ex.found) {
+              const cites = new Set(ex.citedLines);
+              if (matches.some((m) => cites.has(m.lineId) && m.pb.alwaysHandoff)) ex.needsHuman = true;
+              if (typeof rules.minConfidence === "number" && ex.confidence < rules.minConfidence) ex.needsHuman = true;
+            }
+            mark("explain", { found: ex.found, model: llm.model });
+            if (ex.found) {
+              evidence = ev.lines.filter((l) => ex.citedLines.includes(l.id));
+              rootCause = { summary: ex.rootCause, suggestedFix: ex.suggestedFix, citedLines: ex.citedLines, confidence: ex.confidence };
+              replyEnglish = ex.customerReply;
+              needsHuman = ex.needsHuman;
+              ticket = await S.recordTicket({ conversationId,
+                title: ex.rootCause.slice(0, 120),
+                userId: identity.claims.userId,
+                language: u.language,
+                customerMessage: english,
+                replyEnglish,
+                rootCause,
+                evidence,
+                status: ex.needsHuman ? "needs_human" : "open",
+              });
+            } else {
+              replyEnglish = FALLBACK.noEvidence;
+              needsHuman = true;
+              ticket = await S.recordTicket({ conversationId, title: "Logs did not explain the issue", userId: identity.claims.userId, language: u.language, customerMessage: english, replyEnglish, evidence: ev.lines.slice(0, 5), status: "needs_human" });
+            }
           }
         }
       }

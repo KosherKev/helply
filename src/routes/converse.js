@@ -55,7 +55,7 @@ module.exports = (ctx) => {
         text: message, token: identity ? token : undefined, languageHint,
         ctx: {
           store: ctx.store.forWorkspace(w.id), cls: (await ctx.logSourceFor(w)), jwtSecret: ctx.identitySecret(w), identityKey: (await ctx.identityVerify(w)), trustedIdentity, roundTripThreshold: settings.escalationThreshold, tone: (await repo.getBusinessProfile(w.id)).tone, playbooks: (await repo.listPlaybooks(w.id)), rules: (await repo.getHandoffRules(w.id)),
-          history, conversationId: conv.id, visitorId,
+          history, conversationId: conv.id, visitorId, workspaceId: w.id, diagnosticTools: settings.diagnosticTools === true, // tenant and flag come from the workspace record, never the request
           audit: async ({ action, detail }) => (await repo.addAudit(w.id, { actorType: "customer", actorId: customerId, action, detail: test ? { ...detail, test: true } : detail })),
         },
       });
