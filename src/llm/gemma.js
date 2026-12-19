@@ -81,7 +81,7 @@ const createGemma = ({
       .join("")
       .trim();
 
-  /** @returns {Promise<{text:string, json:object|null}>} */
+  /** @returns {Promise<{text:string, json:object|null, usage:{inputTokens:number|null,outputTokens:number|null,thoughtTokens:number}|null}>} */
   const generate = async ({ system, user, json = false, maxOutputTokens = 700 }) => {
     const base = { temperature, maxOutputTokens };
     const full = {
@@ -109,7 +109,10 @@ const createGemma = ({
       const c = data?.candidates?.[0];
       throw new LlmError(c?.finishReason === "MAX_TOKENS" ? "Model spent its whole output budget on reasoning (raise maxOutputTokens or set GEMMA_THINKING_LEVEL=minimal)" : "Empty model response");
     }
-    return { text, json: json ? extractJson(text) : null };
+    // Token counts as the API reports them (null when absent): used to measure cost per message, never to enforce a limit.
+    const um = data?.usageMetadata;
+    const usage = um ? { inputTokens: um.promptTokenCount ?? null, outputTokens: um.candidatesTokenCount ?? null, thoughtTokens: um.thoughtsTokenCount ?? 0 } : null;
+    return { text, json: json ? extractJson(text) : null, usage };
   };
 
   return { model, isConfigured: () => Boolean(apiKey), generate };
