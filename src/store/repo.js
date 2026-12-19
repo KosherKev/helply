@@ -53,6 +53,7 @@ const DEFAULT_SETTINGS = Object.freeze({
   retentionDays: 30,
   holdFlaggedReplies: false,
   brandColor: "#0F7B4F",
+  diagnosticTools: false, // true = account issues use the read-only tool planner (docs/TOOL_CONTRACT.md); off by default
   aiLive: true, // false = paused: every customer message goes to a person, no model or log work
 });
 

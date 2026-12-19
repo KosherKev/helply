@@ -49,7 +49,7 @@ const schemas = {
   AgentReplyResult: obj({ message: S("Message"), roundTrip: { oneOf: [{ type: "null" }, S("RoundTrip")] }, held: bool }),
   TranslationPreview: obj({ text: str, english: str, roundTrip: { oneOf: [{ type: "null" }, S("RoundTrip")] } }),
   PendingReply: obj({ id: str, conversationId: str, role: en("ai", "agent"), text: str, english: nul(str), language: nul(str), roundTrip: { oneOf: [{ type: "null" }, S("RoundTrip")] }, customerMessage: nul(str), createdAt: str }),
-  WorkspaceSettings: obj({ languages: arr(lang), escalationThreshold: num, retentionDays: int, holdFlaggedReplies: bool, brandColor: str, aiLive: bool }),
+  WorkspaceSettings: obj({ languages: arr(lang), escalationThreshold: num, retentionDays: int, holdFlaggedReplies: bool, brandColor: str, aiLive: bool, diagnosticTools: bool }),
   Workspace: obj({ id: str, name: str, slug: str, publicKey: str, settings: S("WorkspaceSettings"), createdAt: str }),
   User: obj({ id: str, email: str, name: nul(str) }),
   Session: obj({ session: str, expiresAt: str, user: S("User"), role: en("owner", "admin", "agent"), workspace: S("Workspace") }),

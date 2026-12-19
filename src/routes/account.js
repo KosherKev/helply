@@ -159,6 +159,10 @@ module.exports = (ctx) => {
         }
         s.aiLive = settings.aiLive;
       }
+      if (settings.diagnosticTools !== undefined) {
+        if (typeof settings.diagnosticTools !== "boolean") throw new HttpError(400, "invalid_settings", "diagnosticTools must be a boolean");
+        s.diagnosticTools = settings.diagnosticTools;
+      }
       if (settings.brandColor !== undefined) {
         if (typeof settings.brandColor !== "string" || !HEX.test(settings.brandColor)) throw new HttpError(400, "invalid_settings", "brandColor must be a #RRGGBB colour");
         s.brandColor = settings.brandColor;
