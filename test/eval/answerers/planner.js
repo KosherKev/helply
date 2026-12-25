@@ -49,7 +49,12 @@ const RETRY_WAITS_MS = [2000, 5000, 12000, 30000];
 const reporting = (llm, waits = RETRY_WAITS_MS) => ({
   generate: async (a) => {
     for (let i = 0; ; i += 1) {
-      try { return await llm.generate(a); } catch (err) {
+      try {
+        const r = await llm.generate(a);
+        // HELPLY_EVAL_TRACE=1 shows what the model actually replied (the eval accounts are fictional).
+        if (process.env.HELPLY_EVAL_TRACE) console.error(`Model reply: ${String(r && (r.text || JSON.stringify(r.json))).replace(/\s+/g, " ").slice(0, 600)}`);
+        return r;
+      } catch (err) {
         if (err.retryable && i < waits.length) { await new Promise((done) => setTimeout(done, waits[i])); continue; }
         reportModelError(err);
         throw err;
