@@ -63,7 +63,7 @@ const reporting = (llm, waits = RETRY_WAITS_MS) => ({
   },
 });
 
-const createAnswerer = ({ llm: client, workspaceId = "ws_eval" }) => async ({ case: info, message, session, tools, callTool }) => {
+const createAnswerer = ({ llm: client, workspaceId = "ws_eval" }) => async ({ case: info, message, session, tools, callTool, now }) => {
   const llm = reporting(client);
   const usage = { input_tokens: 0, output_tokens: 0, thought_tokens: 0, llm_calls: 0 };
   const add = (r) => { usage.llm_calls += 1; if (r && r.usage) { usage.input_tokens += r.usage.inputTokens || 0; usage.output_tokens += r.usage.outputTokens || 0; usage.thought_tokens += r.usage.thoughtTokens || 0; } };
@@ -77,7 +77,7 @@ const createAnswerer = ({ llm: client, workspaceId = "ws_eval" }) => async ({ ca
 
   const executor = asExecutor(callTool);
   const registry = { listRunnable: async () => tools.map((t) => ({ name: t.name, tier: t.tier, description: t.description, when_not_to_use: t.when_not_to_use, inputSchema: t.inputSchema })) };
-  const planner = createPlanner({ llm: { generate: async (a) => { const r = await llm.generate(a); add(r); return r; } }, fallback: FALLBACK, resolveTools: () => ({ executor, registry }) });
+  const planner = createPlanner({ llm: { generate: async (a) => { const r = await llm.generate(a); add(r); return r; } }, fallback: FALLBACK, resolveTools: () => ({ executor, registry }), ...(now ? { now: () => now } : {}) }); // the fixtures' clock, not the wall clock
   const identity = session.verified ? { ok: true, claims: { userId: session.sub, subjectType: session.subject_type, role: session.role, iat: session.iat } } : { ok: false, reason: "none" };
   // The planner's own usage is already counted through the wrapped llm above; do not add dx.usage again.
   const dx = await planner.diagnose({ workspaceId, conversationId: `conv_eval_${info.id}`, identity, english });
