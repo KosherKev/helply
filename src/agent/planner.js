@@ -16,10 +16,11 @@
 const { scrubString } = require("../logs/redact");
 const { isIdentityShaped } = require("../tools/lint");
 const P = require("./prompts");
+const R = require("./rules");
 
 const MAX_ROUNDS = 3;
 const MAX_CALLS_PER_ROUND = 3;
-const REPLY_MAX = 700;
+const REPLY_MAX = 900;
 
 // Contract section 7: S3 topics are always a human handoff, so no tool is called for them.
 const SENSITIVE = [
@@ -31,39 +32,18 @@ const STEP_UP_REASONS_HANDOFF = new Set(["session_too_old"]); // D2: a stale S2 
 
 const plain = (v) => v && typeof v === "object" && !Array.isArray(v) && Object.getPrototypeOf(v) === Object.prototype;
 const scrubDeep = (v) => (typeof v === "string" ? scrubString(v) : Array.isArray(v) ? v.map(scrubDeep) : plain(v) ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, scrubDeep(x)])) : v);
-const minorToText = (n, cur) => `${cur} ${(n / 100).toFixed(2)}`;
-
-/** Facts as the model sees them: money rendered from integer minor units, wording rules attached by code. */
-const viewFacts = (facts) => {
-  const out = {};
-  for (const [k, v] of Object.entries(facts || {})) {
-    if (plain(v) && Number.isInteger(v.amount_minor) && typeof v.currency === "string") out[k] = { ...v, display: minorToText(v.amount_minor, v.currency) };
-    else out[k] = v;
-  }
-  return out;
-};
-
-const hintsFor = (row) => {
-  const h = [];
-  const f = row.facts || {};
-  if (Number.isInteger(f.stuck_minutes)) h.push(`Say exactly: late, not yet sent, ${f.stuck_minutes} minutes past its scheduled time. Never say failed, delivered or normal processing.`);
-  else if (Number.isInteger(row.age_minutes) && Number.isInteger(row.expected_delay_minutes) && row.age_minutes <= row.expected_delay_minutes) h.push("Within normal processing time: say it is still within normal time, not a fault.");
-  if (f.status === "accepted_not_confirmed") h.push("Say: handed to the network, no delivery receipt yet. Never say delivered.");
-  for (const [k, v] of Object.entries(f)) if (v === "unknown") h.push(`${k} is unknown: say it is unknown, never turn it into a cause.`);
-  return h;
-};
 
 /** What the model may see of a result: allow-listed evidence keys only (never owner_ref, internal facts or credentials). */
 const modelView = (r) => ({
   tool: r.tool, status: r.status,
   ...(r.refusal ? { refusal: r.refusal } : {}),
   evidence: (r.evidence || []).map((e) => scrubDeep({
-    id: e.id, kind: e.kind, observed_at: e.observed_at,
+    id: e.id, kind: e.kind, observed_at: R.humanTime(e.observed_at),
     ...(e.age_minutes !== undefined ? { age_minutes: e.age_minutes } : {}),
     ...(e.expected_delay_minutes !== undefined ? { expected_delay_minutes: e.expected_delay_minutes } : {}),
-    facts: viewFacts(e.facts), ...(hintsFor(e).length ? { wording: hintsFor(e) } : {}),
+    facts: R.viewFacts(e.facts), ...(R.hintsFor(e).length ? { wording: R.hintsFor(e) } : {}),
   })),
-  ...(r.coverage ? { coverage: scrubDeep(r.coverage) } : {}),
+  ...(r.coverage ? { coverage: scrubDeep(R.viewFacts(r.coverage)) } : {}),
 });
 
 const toolCard = (t) => ({ name: t.name, tier: t.tier, description: t.description, when_not_to_use: t.when_not_to_use, args: (t.inputSchema && t.inputSchema.properties) || {}, required: (t.inputSchema && t.inputSchema.required) || [] });
@@ -116,6 +96,10 @@ const createPlanner = ({ llm, fallback, resolveTools, now = () => Date.now() }) 
       });
     }
 
+    // Message text and full numbers are S3 (contract section 7); mistyped numbers need no lookup at all.
+    if (R.RESTRICTED_CONTENT.test(english)) return done({ outcome: "handoff", reason: "restricted_content", needsHuman: true, title: "Asked for message text or full numbers: handoff only", reply: R.CONTENT_REPLY });
+    if (R.hasMistypedNumbers(english)) return done({ outcome: "direct", reason: "mistyped_numbers", needsHuman: false, reply: R.FORMAT_REPLY });
+
     const byName = new Map(visible.map((t) => [t.name, t]));
     const cards = JSON.stringify(visible.map(toolCard));
     const results = []; // executor results in order
@@ -130,39 +114,57 @@ const createPlanner = ({ llm, fallback, resolveTools, now = () => Date.now() }) 
     let rounds = 0;
     let stepUp = null;
     let direct = null; // a no-lookup reply the model offered (ask for detail / hand off); never carries account claims
+    const find = R.toolFinder(visible, identity, now());
+    const named = R.namedMessage(english); // a message id the customer quoted is looked up, on their own account only
+    const ran = []; // { tool, args, status } of every call that ran
+    let queued = null; // calls code decided on, run without asking the model again
+    let namedLookup = false;
 
     for (let round = 1; round <= MAX_ROUNDS && !stopReason; round += 1) {
-      let plan = null;
-      try {
-        const r = await llm.generate({
-          system: P.PLAN,
-          user: `<tools>\n${cards}\n</tools>\n<customer_message>${P.escape(english)}</customer_message>${transcript.length ? `\n<tool_results>\n${transcript.join("\n")}\n</tool_results>` : ""}\nRound ${round} of ${MAX_ROUNDS}.`,
-          json: true, maxOutputTokens: 500,
-        });
-        addUsage(usage, `plan_${round}`, r);
-        plan = r.json;
-      } catch {
-        addUsage(usage, `plan_${round}`, null);
-        stopReason = "model_error";
-        break;
-      }
-      if (plan && typeof plan === "object" && typeof plan.reply === "string" && plan.reply.trim() && !(Array.isArray(plan.calls) && plan.calls.length)) direct = { text: cleanReply(plan.reply, 400), handoff: plan.handoff === true };
-      if (!plan || typeof plan !== "object" || plan.done === true || !Array.isArray(plan.calls) || !plan.calls.length) break;
+      let want;
+      if (queued) {
+        want = queued;
+        queued = null;
+      } else if (round === 1 && named && find("get_recent_sends")) {
+        namedLookup = true;
+        want = [{ tool: find("get_recent_sends"), args: { message_id: named } }];
+      } else {
+        let plan = null;
+        try {
+          const r = await llm.generate({
+            system: P.PLAN,
+            user: `<tools>\n${cards}\n</tools>\n<customer_message>${P.escape(english)}</customer_message>${transcript.length ? `\n<tool_results>\n${transcript.join("\n")}\n</tool_results>` : ""}\nRound ${round} of ${MAX_ROUNDS}.`,
+            json: true, maxOutputTokens: 500,
+          });
+          addUsage(usage, `plan_${round}`, r);
+          plan = r.json;
+        } catch {
+          addUsage(usage, `plan_${round}`, null);
+          stopReason = "model_error";
+          break;
+        }
+        const asked = plan && typeof plan === "object" && plan.done !== true && Array.isArray(plan.calls) ? plan.calls : [];
+        if (plan && typeof plan === "object" && typeof plan.reply === "string" && plan.reply.trim() && !asked.length) direct = { text: cleanReply(plan.reply, 400), handoff: plan.handoff === true };
 
-      // Code decides what may run. Identity-shaped arguments, unknown tools and tools that already failed are dropped, not repaired.
-      let want = [];
-      for (const c of plan.calls.slice(0, MAX_CALLS_PER_ROUND)) {
-        const name = c && typeof c.tool === "string" ? c.tool : "";
-        const args = c && c.args !== undefined ? c.args : {};
-        if (!byName.has(name) || !plain(args) || Object.keys(args).some(isIdentityShaped) || failedTools.has(name)) { dropped += 1; continue; }
-        want.push({ tool: name, args });
+        // Code decides what may run. Identity-shaped arguments, unknown tools and tools that already failed are dropped, not repaired.
+        want = [];
+        for (const c of asked.slice(0, MAX_CALLS_PER_ROUND)) {
+          const name = c && typeof c.tool === "string" ? c.tool : "";
+          const args = c && c.args !== undefined ? c.args : {};
+          if (!byName.has(name) || !plain(args) || Object.keys(args).some(isIdentityShaped) || failedTools.has(name)) { dropped += 1; continue; }
+          want.push({ tool: name, args });
+        }
+        // The model looked at nothing: check the usual places anyway (read-only, no arguments, the customer's own account).
+        if (!asked.length && round === 1) want = R.triage(find, english);
+        else if (!asked.length) break;
       }
       if (failures >= 1) want = want.slice(0, 1); // after a failure: one other tool at most
       if (!want.length) { transcript.push(`Round ${round}: none of those calls could be run. Use only the listed tools, with only their listed arguments.`); continue; }
 
       rounds = round;
       const out = await tools.executor.runRound({ workspaceId, conversationId, identity, requestId, calls: want });
-      for (const r of out) {
+      for (const [n, r] of out.entries()) {
+        ran.push({ tool: r.tool, args: (want[n] && want[n].args) || {}, status: r.status });
         results.push(r);
         calls.push({ tool: r.tool, status: r.status, ...(r.refusal ? { refusal: r.refusal } : {}), rows: (r.evidence || []).length });
         transcript.push(JSON.stringify(modelView(r)));
@@ -177,6 +179,11 @@ const createPlanner = ({ llm, fallback, resolveTools, now = () => Date.now() }) 
           if (failures >= 2) { stopReason = "tools_down"; break; }
         }
       }
+      if (stopReason) break;
+      const more = R.followUps(find, ran, [...issued.values()]).filter((c) => !failedTools.has(c.tool));
+      if (more.length) queued = more;
+      // Something was found and nothing failed: answer now rather than pay for a "done?" call.
+      else if (namedLookup || (issued.size && !failures)) break;
     }
 
     const base = { calls, rounds, dropped, usage, ms: 0 };
@@ -198,8 +205,8 @@ const createPlanner = ({ llm, fallback, resolveTools, now = () => Date.now() }) 
     }
     if (!usable.length) return fin({ outcome: "tools_down", reason: stopReason || "no_results", needsHuman: true, title: "Tool lookup unavailable", reply: fallback.logsDown });
 
-    // Nothing matched: say what was checked, never that it did not happen (contract section 8 rule 8).
-    if (!issued.size) {
+    // Nothing matched (or the message the customer named is not there): say what was checked, never that it did not happen (contract section 8 rule 8).
+    if (!issued.size || (namedLookup && ran[0] && ran[0].status === "none_found")) {
       const checked = [...new Set(usable.flatMap((r) => (r.coverage && r.coverage.checked) || []))].map((c) => String(c).replace(/_/g, " "));
       const win = usable.map((r) => r.coverage && r.coverage.window_hours).filter(Number.isInteger)[0];
       return fin({
@@ -208,34 +215,49 @@ const createPlanner = ({ llm, fallback, resolveTools, now = () => Date.now() }) 
       });
     }
 
-    // Answer step: claims with citations, from evidence only.
-    let ans = null;
-    try {
-      const r = await llm.generate({
-        system: P.ANSWER,
-        user: `<customer_message>${P.escape(english)}</customer_message>\n<tool_results>\n${usable.map((x) => JSON.stringify(modelView(x))).join("\n")}\n</tool_results>${tone && ["friendly", "formal", "concise"].includes(tone) ? `\n<tone>${tone}</tone>` : ""}`,
-        json: true, maxOutputTokens: 700,
-      });
-      addUsage(usage, "answer", r);
-      ans = r.json;
-    } catch {
-      addUsage(usage, "answer", null);
-    }
+    const rows = [...issued.values()];
     const partial = usable.some((r) => r.status === "partial");
-    const lateIds = new Set([...issued.values()].filter((e) => Number.isInteger(e.facts && e.facts.stuck_minutes)).map((e) => e.id));
+    // What the contract fixes, or a clean bill of health, is written by code: no answer call.
+    const fixed = partial || failures ? null : R.composed(rows, ran);
+    let ans = null;
     const kept = [];
     const citedIds = new Set();
-    for (const c of ans && Array.isArray(ans.claims) ? ans.claims.slice(0, 6) : []) {
-      const text = c && typeof c.text === "string" ? c.text.trim() : "";
-      const ids = [...new Set((Array.isArray(c && c.cites) ? c.cites : []).filter((id) => issued.has(id)))];
-      if (!text || !ids.length) continue; // invariant 6: no issued evidence id, no claim
-      if (ids.every((id) => lateIds.has(id)) && /\b(failed|delivered|abandoned|normal processing)\b/i.test(text)) continue; // contract v1.0.4: late, not yet sent
-      kept.push(text);
-      ids.forEach((id) => citedIds.add(id));
+    const keep = (text, ids) => { kept.push(text); ids.forEach((id) => citedIds.add(id)); };
+    let codeNeedsHuman = false;
+    if (fixed) {
+      for (const c of fixed.sentences) keep(c.text, c.ids);
+      codeNeedsHuman = fixed.needsHuman;
+      ans = { root_cause: fixed.rootCause, suggested_fix: fixed.suggestedFix, confidence: 0.8, needs_human: fixed.needsHuman };
+    } else {
+      // Answer step: claims with citations, from evidence only.
+      try {
+        const r = await llm.generate({
+          system: P.ANSWER,
+          user: `<customer_message>${P.escape(english)}</customer_message>\n<tool_results>\n${usable.map((x) => JSON.stringify(modelView(x))).join("\n")}\n</tool_results>${tone && ["friendly", "formal", "concise"].includes(tone) ? `\n<tone>${tone}</tone>` : ""}`,
+          json: true, maxOutputTokens: 700,
+        });
+        addUsage(usage, "answer", r);
+        ans = r.json;
+      } catch {
+        addUsage(usage, "answer", null);
+      }
+      const lateIds = new Set(rows.filter((e) => Number.isInteger(e.facts && e.facts.stuck_minutes)).map((e) => e.id));
+      const notTheirCredits = rows.some(R.heldOnOurSide) && !rows.some((e) => e.facts && e.facts.failure_class === "insufficient_credits");
+      for (const c of ans && Array.isArray(ans.claims) ? ans.claims.slice(0, 6) : []) {
+        const text = c && typeof c.text === "string" ? R.cleanClaim(c.text.trim()) : "";
+        const ids = [...new Set((Array.isArray(c && c.cites) ? c.cites : []).filter((id) => issued.has(id)))];
+        if (!text || !ids.length) continue; // invariant 6: no issued evidence id, no claim
+        if (ids.every((id) => lateIds.has(id)) && /\b(failed|delivered|abandoned|normal processing)\b/i.test(text)) continue; // contract v1.0.4: late, not yet sent
+        if (notTheirCredits && R.ADVISES_CREDITS.test(text)) continue; // held on our side: never send the customer to top up
+        keep(text, ids);
+      }
+      const extra = R.completions(rows, kept.join(" "), now());
+      for (const c of extra.sentences) keep(c.text, c.ids);
+      codeNeedsHuman = extra.needsHuman;
     }
-    if (!kept.length) return fin({ outcome: "handoff", reason: "no_cited_claims", needsHuman: true, title: "Tools did not explain the issue", reply: fallback.noEvidence, evidenceRows: [...issued.values()].slice(0, 5), internal });
+    if (!kept.length) return fin({ outcome: "handoff", reason: "no_cited_claims", needsHuman: true, title: "Tools did not explain the issue", reply: fallback.noEvidence, evidenceRows: rows.slice(0, 5), internal });
 
-    const needsHuman = !ans || ans.needs_human === true;
+    const needsHuman = codeNeedsHuman || !ans || ans.needs_human === true;
     let reply = cleanReply(kept.join(" "));
     if (partial) reply = `${reply} Some of your records could not be read, so this may not be the full picture.`.trim();
     if (needsHuman) reply = `${reply} I have passed this to our team to check.`.trim();
@@ -255,6 +277,8 @@ const createPlanner = ({ llm, fallback, resolveTools, now = () => Date.now() }) 
 
 /** Same guard as the log path's cleanText: scrub, strip tags, links and markdown. */
 const cleanReply = (text, max = REPLY_MAX) =>
-  scrubString(String(text ?? "")).replace(/<[^>]*>/g, "").replace(/https?:\/\/\S+/gi, "").replace(/[`*#>]/g, "").replace(/\s+/g, " ").trim().slice(0, max);
+  scrubString(String(text ?? "")).replace(/<[^>]*>/g, "").replace(/https?:\/\/\S+/gi, "").replace(/[`#>]/g, "")
+    // Markdown asterisks go; the ones inside a masked number (+233*****0008) stay.
+    .replace(/\*+/g, (m, i, all) => (/\d/.test(all[i - 1] || "") || /\d/.test(all[i + m.length] || "") ? m : "")).replace(/\s+/g, " ").trim().slice(0, max);
 
 module.exports = { createPlanner, MAX_ROUNDS, MAX_CALLS_PER_ROUND, SENSITIVE, modelView };
