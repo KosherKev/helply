@@ -64,6 +64,7 @@ const safeValue = (key, v) => {
 };
 const viewFacts = (facts) => Object.fromEntries(Object.entries(facts || {}).map(([k, v]) => [k, safeValue(k, v)]));
 
+const stillQueued = (row) => Boolean(row.facts && row.facts.status === "queued");
 const heldOnOurSide = (row) => row.facts && row.facts.failure_class === "provider_balance";
 const hintsFor = (row) => {
   const h = [];
@@ -71,6 +72,7 @@ const hintsFor = (row) => {
   if (Number.isInteger(f.stuck_minutes)) h.push(`Say exactly: late, not yet sent, ${f.stuck_minutes} minutes past its scheduled time. Never say failed, delivered or normal processing.`);
   else if (Number.isInteger(row.age_minutes) && Number.isInteger(row.expected_delay_minutes) && row.age_minutes <= row.expected_delay_minutes) h.push("Within normal processing time: say it is still within normal time, not a fault.");
   if (heldOnOurSide(row)) h.push("This was held on our side. It is not a problem with the customer's account: never tell them to top up or check their balance for it.");
+  if (f.status === "queued") h.push("Still queued: it may still go out. Never tell them to send it again; tell them to check before resending.");
   if (f.status === "accepted_not_confirmed") h.push("Say: handed to the network, no delivery receipt yet. Never say delivered.");
   if (f.scheduled_for) h.push("Say when it was due.");
   for (const [k, v] of Object.entries(f)) if (v === "unknown") h.push(`${k.replace(/_/g, " ")} is unknown: say it is unknown, never turn it into a cause.`);
@@ -97,7 +99,8 @@ const triage = (find, english) => {
   return first.map(find).filter(Boolean).map((tool) => ({ tool, args: {} }));
 };
 
-const WIDENABLE = new Set(["name", "status", "window_hours", "limit"]);
+const FILTERS = ["name", "status"];
+const WIDENABLE = new Set([...FILTERS, "window_hours", "limit"]);
 
 /** The calls that what came back makes necessary. `done` are the {tool, args, status} already run. */
 const followUps = (find, done, rows) => {
@@ -107,9 +110,15 @@ const followUps = (find, done, rows) => {
     const tool = find(suffix);
     if (tool && !ran(suffix) && !want.some((w) => w.tool === tool)) want.push({ tool, args });
   };
-  // A sender name that matched nothing: list the registered ones (a lookup of one specific item is never widened).
+  // A filter that matched nothing may have been the wrong filter: look again without it (a lookup of one specific item is never
+  // widened). A status filter is a guess about where the message got to, so the platform is checked too.
+  const filtered = (args) => FILTERS.some((k) => args[k]);
   for (const d of done) {
-    if (d.status === "none_found" && d.args.name && Object.keys(d.args).every((k) => WIDENABLE.has(k)) && !done.some((x) => x.tool === d.tool && !x.args.name)) want.push({ tool: d.tool, args: {} });
+    if (d.status !== "none_found" || !filtered(d.args) || !Object.keys(d.args).every((k) => WIDENABLE.has(k))) continue;
+    if (!done.some((x) => x.tool === d.tool && !filtered(x.args)) && !want.some((w) => w.tool === d.tool)) {
+      want.push({ tool: d.tool, args: Object.fromEntries(Object.entries(d.args).filter(([k]) => !FILTERS.includes(k))) });
+    }
+    if (d.args.status) add("get_platform_status");
   }
   const sends = rows.filter((r) => r.kind === "sms_message");
   for (const { facts: f = {} } of sends) {
@@ -144,6 +153,11 @@ const cleanClaim = (text) => {
   if (NAMES_SUPPLIER.test(t) || /\b(status|flag|field) is (true|false)\b/i.test(t) || /\b[a-z]+_(balance|confirmed|class|scope|refunded|minutes|count)\b/.test(t)) return "";
   return t;
 };
+
+const ADVISES_RESEND = /\b(re-?send\w*|re-?try\w*|(try|send|sending|submit)\b[^.!?]{0,30}\bagain)\b/i;
+const HOLDS_RESEND = /\b(do not|don't|never|no need to|avoid)\b[^.!?]{0,40}\b(re-?send|send|re-?try|try)|\bcheck\b[^.!?]{0,60}\bbefore\b[^.!?]{0,30}\b(re-?send|send|re-?try|try)/i;
+/** While a message is still queued, a sentence that says to send it again could make the customer send it twice. */
+const withoutResendAdvice = (text) => String(text).split(/(?<=[.!?])\s+/).filter((s) => !ADVISES_RESEND.test(s) || HOLDS_RESEND.test(s)).join(" ");
 
 const rowsWith = (rows, fn) => rows.filter((r) => fn(r.facts || {}, r));
 const inferredNothingRecorded = (rows) => !rows.some((r) => r.facts && (r.facts.failure_class || r.facts.stuck_minutes || (r.kind === "platform_status" && r.facts.kind && r.facts.kind !== "none")));
@@ -184,6 +198,7 @@ const completions = (rows, reply, nowMs) => {
   const say = (re, text, ids) => { if (!re.test(said())) out.push({ text, ids }); };
   const ids = (list) => list.map((r) => r.id);
 
+  const queuedRows = rows.filter(stillQueued);
   const held = rowsWith(rows, (f) => f.failure_class === "provider_balance");
   const platform = rows.find((r) => r.kind === "platform_status");
   if (held.length) {
@@ -191,8 +206,10 @@ const completions = (rows, reply, nowMs) => {
     say(/on our side|not (a problem with )?your account/i, "This is on our side, not a problem with your account.", ids(held));
     if (held.some((r) => r.facts.credits_refunded)) say(/refund|returned/i, "The credits for it were returned to you.", ids(held));
     if (platform && platform.facts.international_affected) say(/international/i, "International numbers may be affected right now.", [platform.id]);
-    say(/resend|send(ing)? (it |them )?again|try again/i, "Please try again once sending is back to normal, or check with us first.", ids(held));
+    if (!queuedRows.length) say(/resend|send(ing)? (it |them )?again|try again/i, "Please try again once sending is back to normal, or check with us first.", ids(held));
   }
+
+  if (queuedRows.length) say(HOLDS_RESEND, "It is still queued, so please check its status before sending it again, or it may go out twice.", ids(queuedRows));
 
   const refusedRows = rowsWith(rows, (f) => f.failure_class === "provider_refused");
   if (refusedRows.length && !held.length) {
@@ -271,5 +288,5 @@ const completions = (rows, reply, nowMs) => {
 module.exports = {
   RESTRICTED_CONTENT, CONTENT_REPLY, FORMAT_REPLY, hasMistypedNumbers, namedMessage,
   viewFacts, hintsFor, humanTime, toolFinder, triage, followUps,
-  cleanClaim, composed, completions, heldOnOurSide, ADVISES_CREDITS,
+  cleanClaim, composed, completions, heldOnOurSide, stillQueued, withoutResendAdvice, ADVISES_CREDITS,
 };

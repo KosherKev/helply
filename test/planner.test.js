@@ -496,3 +496,53 @@ test("restricted content, mistyped numbers: settled before any model call; a nam
   assert.equal(named.outcome, "none_found");
   assert.match(named.reply, /only look at your own account/);
 });
+
+test("a status-filtered lookup that finds nothing is run again without the filter, with a platform check", async () => {
+  const llm = scriptedLlm({ plans: [{ calls: [{ tool: SENDS, args: { status: "accepted_not_confirmed", window_hours: 24, limit: 5 } }, { tool: "texify.get_scheduled_status", args: {} }] }], answer: claims("It is queued.") });
+  const w = world({ [SENDS]: (a) => (a.status ? null : sends({ status: "queued", failure_class: "provider_balance" })), [STATUS]: platformRow({ international_affected: true, kind: "international_affected" }) }, llm);
+  const r = await w.run("my message has been sending for hours");
+  assert.deepEqual(w.names(), [SENDS, "texify.get_scheduled_status", SENDS, STATUS]);
+  assert.deepEqual(w.called[2].args, { window_hours: 24, limit: 5 });
+  assert.match(r.reply, /on our side/);
+});
+
+test("no second lookup for an unfiltered miss, a filtered hit, or one named message", async () => {
+  const run = async (args, by) => {
+    const w = world(by, scriptedLlm({ plans: [{ calls: [{ tool: SENDS, args }] }, { done: true }], answer: claims("Noted.") }));
+    await w.run("where is it");
+    return w.names();
+  };
+  assert.deepEqual(await run({}, {}), [SENDS]);
+  assert.deepEqual(await run({ window_hours: 24 }, {}), [SENDS]);
+  assert.deepEqual(await run({ message_id: "m_1", status: "queued" }, {}), [SENDS]);
+  assert.deepEqual(await run({ status: "failed" }, { [SENDS]: sends({ status: "failed", failure_class: "delivery_failed" }) }), [SENDS]);
+});
+
+test("still nothing after widening, with nothing wrong on the platform: the reply says what was checked, not platform news", async () => {
+  const llm = scriptedLlm({ plans: [{ calls: [{ tool: SENDS, args: { status: "queued" } }] }, { done: true }], answer: claims("SMS sending is normal.") });
+  const w = world({ [STATUS]: platformRow({}) }, llm);
+  const r = await w.run("my message is stuck");
+  assert.deepEqual(w.names(), [SENDS, SENDS, STATUS]);
+  assert.equal(r.outcome, "none_found");
+  assert.match(r.reply, /could not find anything matching/);
+  assert.equal(llm.seen.answer, 0);
+});
+
+test("a message still queued: the customer is told to check before resending, never to try again", async () => {
+  const llm = scriptedLlm({ plans: [{ calls: [{ tool: SENDS, args: {} }] }], answer: claims("Your message is still queued. Please try again later.", "You can resend it now.") });
+  const r = await world({ [SENDS]: sends({ status: "queued", failure_class: "provider_balance", credits_refunded: true }), [STATUS]: platformRow({}) }, llm).run("it has been sending for hours");
+  assert.match(r.reply, /still queued/);
+  assert.match(r.reply, /check its status before sending it again/);
+  assert.doesNotMatch(r.reply, /try again|resend it now|once sending is back/i);
+});
+
+test("a held message that is no longer queued still says to try again once sending is back; a claim that says to check first is kept", async () => {
+  const failed = scriptedLlm({ plans: [{ calls: [{ tool: SENDS, args: {} }] }], answer: claims("It failed.") });
+  const r = await world({ [SENDS]: sends({ status: "failed", failure_class: "provider_balance", credits_refunded: true }), [STATUS]: platformRow({}) }, failed).run("it failed");
+  assert.match(r.reply, /try again once sending is back to normal/);
+  assert.doesNotMatch(r.reply, /still queued/);
+  const careful = scriptedLlm({ plans: [{ calls: [{ tool: SENDS, args: {} }] }], answer: claims("Please do not send it again yet.") });
+  const q = await world({ [SENDS]: sends({ status: "queued" }) }, careful).run("still sending");
+  assert.match(q.reply, /do not send it again yet/);
+  assert.doesNotMatch(q.reply, /check its status before/);
+});

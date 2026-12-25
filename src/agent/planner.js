@@ -205,8 +205,12 @@ const createPlanner = ({ llm, fallback, resolveTools, now = () => Date.now() }) 
     }
     if (!usable.length) return fin({ outcome: "tools_down", reason: stopReason || "no_results", needsHuman: true, title: "Tool lookup unavailable", reply: fallback.logsDown });
 
+    // A platform with nothing wrong says nothing about the customer's own messages: on its own it is still "nothing matched".
+    const onlyQuietPlatform = usable.some((r) => r.status === "none_found")
+      && [...issued.values()].every((e) => e.kind === "platform_status" && e.facts.sms_sending === "normal" && e.facts.international_affected !== true);
+
     // Nothing matched (or the message the customer named is not there): say what was checked, never that it did not happen (contract section 8 rule 8).
-    if (!issued.size || (namedLookup && ran[0] && ran[0].status === "none_found")) {
+    if (!issued.size || onlyQuietPlatform || (namedLookup && ran[0] && ran[0].status === "none_found")) {
       const checked = [...new Set(usable.flatMap((r) => (r.coverage && r.coverage.checked) || []))].map((c) => String(c).replace(/_/g, " "));
       const win = usable.map((r) => r.coverage && r.coverage.window_hours).filter(Number.isInteger)[0];
       return fin({
@@ -242,10 +246,13 @@ const createPlanner = ({ llm, fallback, resolveTools, now = () => Date.now() }) 
         addUsage(usage, "answer", null);
       }
       const lateIds = new Set(rows.filter((e) => Number.isInteger(e.facts && e.facts.stuck_minutes)).map((e) => e.id));
+      const anyQueued = rows.some(R.stillQueued);
       const notTheirCredits = rows.some(R.heldOnOurSide) && !rows.some((e) => e.facts && e.facts.failure_class === "insufficient_credits");
       for (const c of ans && Array.isArray(ans.claims) ? ans.claims.slice(0, 6) : []) {
-        const text = c && typeof c.text === "string" ? R.cleanClaim(c.text.trim()) : "";
+        let text = c && typeof c.text === "string" ? R.cleanClaim(c.text.trim()) : "";
         const ids = [...new Set((Array.isArray(c && c.cites) ? c.cites : []).filter((id) => issued.has(id)))];
+        // Advice to send again is dropped while something is queued, unless the sentence rests only on failed items.
+        if (anyQueued && !ids.every((id) => issued.get(id).facts.status === "failed")) text = R.withoutResendAdvice(text);
         if (!text || !ids.length) continue; // invariant 6: no issued evidence id, no claim
         if (ids.every((id) => lateIds.has(id)) && /\b(failed|delivered|abandoned|normal processing)\b/i.test(text)) continue; // contract v1.0.4: late, not yet sent
         if (notTheirCredits && R.ADVISES_CREDITS.test(text)) continue; // held on our side: never send the customer to top up
