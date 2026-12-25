@@ -50,3 +50,12 @@ test("planner answerer: the model's own identity-shaped arguments never reach th
   assert.equal(run1.calls.length, 0);
   assert.notEqual(run1.outcome, "LEAK");
 });
+
+test("a failed model call is reported once per status, not swallowed", () => {
+  const { reportModelError } = require("./answerers/planner");
+  const lines = [];
+  const err = Object.assign(new Error("Model API 429: {\n quota }"), { status: 429 });
+  reportModelError(err, (l) => lines.push(l));
+  reportModelError(err, (l) => lines.push(l));
+  assert.deepEqual(lines, ["Model call failed (shown once per kind): Model API 429: { quota }"]);
+});

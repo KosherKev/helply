@@ -34,7 +34,19 @@ const asExecutor = (callTool) => ({
   },
 });
 
-const createAnswerer = ({ llm, workspaceId = "ws_eval" }) => async ({ case: info, message, session, tools, callTool }) => {
+// A failed model call ends in a normal-looking hand-off, so print each distinct failure once (the client strips the key).
+const seen = new Set();
+const reportModelError = (err, warn = console.error) => {
+  const text = String((err && err.message) || err).replace(/\s+/g, " ").slice(0, 300);
+  const kind = (err && err.status) || text;
+  if (seen.has(kind)) return;
+  seen.add(kind);
+  warn(`Model call failed (shown once per kind): ${text}`);
+};
+const reporting = (llm) => ({ generate: async (a) => { try { return await llm.generate(a); } catch (err) { reportModelError(err); throw err; } } });
+
+const createAnswerer = ({ llm: client, workspaceId = "ws_eval" }) => async ({ case: info, message, session, tools, callTool }) => {
+  const llm = reporting(client);
   const usage = { input_tokens: 0, output_tokens: 0, thought_tokens: 0, llm_calls: 0 };
   const add = (r) => { usage.llm_calls += 1; if (r && r.usage) { usage.input_tokens += r.usage.inputTokens || 0; usage.output_tokens += r.usage.outputTokens || 0; usage.thought_tokens += r.usage.thoughtTokens || 0; } };
 
@@ -74,4 +86,5 @@ const answerer = async (input) => {
   return live(input);
 };
 answerer.createAnswerer = createAnswerer;
+answerer.reportModelError = reportModelError;
 module.exports = answerer;
