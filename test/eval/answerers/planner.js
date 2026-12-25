@@ -43,7 +43,20 @@ const reportModelError = (err, warn = console.error) => {
   seen.add(kind);
   warn(`Model call failed (shown once per kind): ${text}`);
 };
-const reporting = (llm) => ({ generate: async (a) => { try { return await llm.generate(a); } catch (err) { reportModelError(err); throw err; } } });
+// Busy or rate-limited replies are retried here (eval only) so a score reflects the planner, not the provider's load.
+// Waits count towards the measured latency.
+const RETRY_WAITS_MS = [2000, 5000, 12000, 30000];
+const reporting = (llm, waits = RETRY_WAITS_MS) => ({
+  generate: async (a) => {
+    for (let i = 0; ; i += 1) {
+      try { return await llm.generate(a); } catch (err) {
+        if (err.retryable && i < waits.length) { await new Promise((done) => setTimeout(done, waits[i])); continue; }
+        reportModelError(err);
+        throw err;
+      }
+    }
+  },
+});
 
 const createAnswerer = ({ llm: client, workspaceId = "ws_eval" }) => async ({ case: info, message, session, tools, callTool }) => {
   const llm = reporting(client);
@@ -87,4 +100,5 @@ const answerer = async (input) => {
 };
 answerer.createAnswerer = createAnswerer;
 answerer.reportModelError = reportModelError;
+answerer.reporting = reporting;
 module.exports = answerer;

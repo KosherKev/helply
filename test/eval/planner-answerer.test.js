@@ -59,3 +59,15 @@ test("a failed model call is reported once per status, not swallowed", () => {
   reportModelError(err, (l) => lines.push(l));
   assert.deepEqual(lines, ["Model call failed (shown once per kind): Model API 429: { quota }"]);
 });
+
+test("a busy model is retried; a rejected request is not", async () => {
+  const { reporting } = require("./answerers/planner");
+  let calls = 0;
+  const busy = reporting({ generate: async () => { calls += 1; if (calls < 3) throw Object.assign(new Error("503"), { status: 503, retryable: true }); return "ok"; } }, [0, 0]);
+  assert.equal(await busy.generate({}), "ok");
+  assert.equal(calls, 3);
+  calls = 0;
+  const rejected = reporting({ generate: async () => { calls += 1; throw Object.assign(new Error("402 no credit"), { status: 402, retryable: false }); } }, [0, 0]);
+  await assert.rejects(rejected.generate({}), /402/);
+  assert.equal(calls, 1);
+});
