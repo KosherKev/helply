@@ -80,7 +80,7 @@ const answerer = async (input) => {
     const { createGemma } = require("../../../src/llm/gemma");
     const e = process.env;
     const llm = createGemma({ apiKey: e.GEMMA_API_KEY, model: e.GEMMA_MODEL || "gemma-4-31b-it", baseUrl: e.GEMMA_BASE_URL || undefined, thinkingLevel: e.GEMMA_THINKING_LEVEL ?? "minimal" });
-    if (!llm.isConfigured()) throw new Error("GEMMA_API_KEY is not set.");
+    if (!llm.isConfigured()) { const err = new Error("GEMMA_API_KEY is not set."); reportModelError(err); throw err; }
     live = createAnswerer({ llm });
   }
   return live(input);
