@@ -19,6 +19,31 @@ const scrubKey = (text, key) => {
   return out.replace(/AIza[0-9A-Za-z_-]{20,}/g, "<redacted>").slice(0, 300);
 };
 
+// Models sometimes leave out a closer in the middle ({"calls":[{"tool":"x","args":{}]}). Insert only those; a reply that
+// just stops is left unbalanced, so truncated output still parses as nothing.
+const closeSkipped = (text) => {
+  const open = [];
+  let out = "";
+  let inString = false;
+  for (let i = 0; i < text.length; i += 1) {
+    const c = text[i];
+    if (inString) {
+      out += c;
+      if (c === "\\") { out += text[i + 1] ?? ""; i += 1; } else if (c === '"') inString = false;
+      continue;
+    }
+    if (c === '"') inString = true;
+    else if (c === "{") open.push("}");
+    else if (c === "[") open.push("]");
+    else if ((c === "}" || c === "]") && open.includes(c)) {
+      while (open[open.length - 1] !== c) out += open.pop();
+      open.pop();
+    }
+    out += c;
+  }
+  return out;
+};
+
 const extractJson = (text) => {
   if (typeof text !== "string") return null;
   const trimmed = text.trim().replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/, "");
@@ -32,6 +57,11 @@ const extractJson = (text) => {
   if (start !== -1 && end > start) {
     try {
       return JSON.parse(trimmed.slice(start, end + 1));
+    } catch {
+      /* fall through */
+    }
+    try {
+      return JSON.parse(closeSkipped(trimmed.slice(start, end + 1)));
     } catch {
       /* fall through */
     }
