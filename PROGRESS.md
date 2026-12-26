@@ -427,6 +427,11 @@ This file said "not a git repository" and "28/28", but `git log` showed 9 commit
 
 ## Changelog
 
+### 2026-12-26 (website forwards to the API domain)
+- **Why:** the API moved to another Render account (free hours ran out). `helply-pjww.onrender.com` answers 503 suspended, and the site forwarded `/v1` and `/health` there.
+- **Changed:** the two rewrites in `vercel.json`, `site/vercel.json` and `web/vercel.json` now point to `https://api.helplygh.online`, so a future move only needs DNS.
+- **Still to do (Kevin):** point the `api` CNAME at the new service's `onrender.com` host; check ChatFlow's Helply base URL is `https://api.helplygh.online`.
+
 ### 2026-12-26 (planner passes the live bar; pushed)
 - **Run by Kevin:** third live score at `ead77a4`, 14 of 17, PASS. The results files stay untracked.
 - **Also in this push, not logged before:** eval CLI and answerer fixes, model-reply bracket repair and answer-prompt changes (`e76b192` to `9a7a5c8`).

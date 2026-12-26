@@ -21,11 +21,11 @@
   "rewrites": [
     {
       "source": "/v1/:path*",
-      "destination": "https://helply-pjww.onrender.com/v1/:path*"
+      "destination": "https://api.helplygh.online/v1/:path*"
     },
     {
       "source": "/health",
-      "destination": "https://helply-pjww.onrender.com/health"
+      "destination": "https://api.helplygh.online/health"
     },
     {
       "source": "/demo/:path*",
