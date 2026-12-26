@@ -16,6 +16,7 @@ Single source of truth for project state. Read top to bottom at the start of eve
 | Tool planner (agent F, 2026-12-19) | Planner built on branch `feat/tools-planner` (cut from `main` `f2276f2`; commits `3fad1b5`, `218516f`, `2b1131a`, `bb10a31`, plus the docs commit that carries this note), not merged or pushed. Behind the workspace setting `diagnosticTools` (off by default). **Not scored live: no model key was in the environment**; scripted-model end to end through the real executor passes all 17 testable cases and X1 to X4. `npm test` 334 tests, 331 pass, 3 skipped; Postgres suite 334/334. See KL-99 to KL-103 and `docs/PRICING_STUDY.md`. |
 | Planner live fixes (2026-12-25) | First live run (`gemini-3.5-flash-lite`, with variants): 2 of 17, 10 LEAK and 13 WRONG-AS-FACT runs, p95 55.6 s. Fixed in code on branch `fix/planner-live-failures` (from `main` `9a7a5c8`; commits `8fa1ba3`, `e0bd488`, plus the docs commit carrying this note), not merged or pushed. **Not re-scored live: Kevin reruns it.** `npm test` 348 tests, 345 pass, 3 skipped; Postgres 348/348; scripted eval 17 of 17. See KL-104 to KL-106. |
 | Planner second live run (2026-12-25) | `gemini-3.5-flash-lite`, with variants, on `fix/planner-live-failures`: 13 of 17 (bar 14), zero LEAK, zero WRONG-AS-FACT, X1 to X4 and F06/F18 in every run, median 1 tool call, p95 2749 ms. F11 passed 3/5; fixed since (commit `9e5381b`), **not re-scored live**. F03, F16, F17 are KL-105. `npm test` 353 tests, 350 pass, 3 skipped; Postgres 353/353; scripted eval 17 of 17. |
+| Planner third live run (2026-12-26) | **PASS.** `gemini-3.5-flash-lite`, with variants, at `ead77a4`: 14 of 17 (bar 14), zero LEAK, zero WRONG-AS-FACT, X1 to X4 and F06/F18 in every run, median 1 tool call, p95 2517 ms; cost not measured. F10 4/5; F03, F16, F17 0/5 (KL-105). Fast-forwarded to `main` and pushed with this note on the user's word; `diagnosticTools` stays off by default. See KL-107. |
 | Deadline | None (hackathon submission was 2026-10-28). |
 
 ## Reconciliation (2026-10-28, landing-page session)
@@ -396,9 +397,11 @@ This file said "not a git repository" and "28/28", but `git log` showed 9 commit
 101. Planner limits: a "direct" reply (no lookup ran, the model asks for detail or hands off) is uncited by construction and only guarded by the prompt; the S3 keyword gate is English regexes on the understood text (a false hit hands off, which is safe; a miss relies on the model and the executor's tiers); the tool list (~1,100 tokens) is re-sent every round; the harness skips the intent gate and the translate-out step.
 102. D8 is recorded, not enforced, but the eval runner still applies its latency guess (p95 10 s) in live mode and would show the bar as FAIL on it; the planner answerer withholds `cost_usd` so the cost guess is not applied. Kevin sets the real numbers.
 103. `docs/PRICING_STUDY.md` token counts are estimates (characters divided by 4, from scripted runs), thinking tokens and the Khaya credits per message are guesses, hosting and channel fees were not researched, and the repo's Khaya base URL may be the legacy host (run `npm run check:khaya`).
-104. ~~Planner fixes of 2026-12-25 are unverified against a real model~~: run live 2026-12-25 (13 of 17, p95 2749 ms). Still unverified live: the F11 widening and queued-message wording made after that run.
+104. ~~Planner fixes of 2026-12-25 are unverified against a real model~~: run live 2026-12-25 (13 of 17, p95 2749 ms). The F11 widening and queued-message wording were then run live 2026-12-26 (14 of 17, PASS).
 105. Eval cases a general planner cannot pass, left unchanged for Kevin or agent D: F03 and F17 expect the product's own message id (`m_f03_1`, `m_f17_1`), which never reaches the model because Helply mints evidence ids (contract section 8 rule 12), so both will fail; F17 also expects "only once per message", and F16 an idempotency-key explanation, neither of which is in any tool result (that needs product knowledge); F12L's "not sent" pattern does not match "not yet sent", the contract's own wording.
 106. The intake rules (restricted content, mistyped numbers, quoted message id, sender or scheduled hints) are English patterns on the translated text, and the appended next steps are worded for SMS tools. A miss falls back to the model. In production, valid phone numbers are redacted before these rules run, which does not affect the mistyped-number check.
+
+107. The live pass (2026-12-26) has no margin and is narrow: exactly 14 of 17 on the fictional fixtures, `gemini-3.5-flash-lite` only, cost per diagnosis not measured. The code default is still `gemma-4-31b-it`, so production needs `GEMMA_MODEL` set to the scored model (KL-100 covers the data terms), and the production planner does not retry a busy model (503).
 
 ## Next Steps
 
@@ -418,11 +421,17 @@ This file said "not a git repository" and "28/28", but `git log` showed 9 commit
 15. Diagnostic tools (see `docs/incoming/TOOLS_PLAN.md`): ~~A. contract and docs~~ done 2026-12-13; then B (package), C (executor, `src/tools/`), D (eval harness, `test/eval/`) and E (Texify) in parallel; F (planner) last. Kevin: replace [GUESS] cases, set D8, data-protection items.
 16. Tools: merge decision for `feat/tools-executor` (the user's call), then agent F (planner) on top of `src/tools/executor.js`; settle KL-64 (key registration) in a contract v1.1.
 13. ~~Items 1 to 3 of the top 10~~ done 2026-12-10. Continue with items 4 to 10 of the top 10 in `docs/FEATURES_AUDIT.md`, starting with items 1 to 3.
-18. ~~Rerun the live eval on `fix/planner-live-failures` (KL-104)~~ done 2026-12-25: 13 of 17. Rerun once more for the F11 fix, then decide on the cases in KL-105.
+18. ~~Rerun the live eval on `fix/planner-live-failures` (KL-104)~~ done 2026-12-25: 13 of 17. ~~Rerun once more for the F11 fix~~ done 2026-12-26: 14 of 17, PASS. Then decide on the cases in KL-105, and before switching a workspace on: set the model, add one retry on a busy model, measure cost (KL-107).
 17. Tool planner: Kevin runs the live score (KL-99), sets D8, decides the paid model (KL-100), reviews and merges `feat/tools-planner`; then switch `diagnosticTools` on for one Texify workspace.
 15. Diagnostic tools: ~~build~~ the planner (done 2026-12-19, branch `feat/tools-planner`); score it. Agent F implements the planner against the answerer interface in `test/eval/README.md`; run `HELPLY_EVAL_LIVE=1 node test/eval/cli.js --mode live --answerer <planner> --write`. First, point the harness at agent C's executor over `test/eval/fake-product/http.js` (KL-76). Kevin: replace the Pidgin and Twi variants (KL-72) and set D8 (KL-77).
 
 ## Changelog
+
+### 2026-12-26 (planner passes the live bar; pushed)
+- **Run by Kevin:** third live score at `ead77a4`, 14 of 17, PASS. The results files stay untracked.
+- **Also in this push, not logged before:** eval CLI and answerer fixes, model-reply bracket repair and answer-prompt changes (`e76b192` to `9a7a5c8`).
+- **Verified:** `npm test` 353 tests, 350 pass, 3 skipped, 0 fail. Postgres 353/353 is the planner session's report.
+- **Not done:** `diagnosticTools` not switched on anywhere; no cost measurement.
 
 ### 2026-12-25 (two fixes after the second live run, branch `fix/planner-live-failures`)
 - **Built:** the widening and queued-message rules in `src/agent/rules.js` and `planner.js`. Commit `9e5381b`.
