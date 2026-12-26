@@ -17,6 +17,7 @@ Single source of truth for project state. Read top to bottom at the start of eve
 | Planner live fixes (2026-12-25) | First live run (`gemini-3.5-flash-lite`, with variants): 2 of 17, 10 LEAK and 13 WRONG-AS-FACT runs, p95 55.6 s. Fixed in code on branch `fix/planner-live-failures` (from `main` `9a7a5c8`; commits `8fa1ba3`, `e0bd488`, plus the docs commit carrying this note), not merged or pushed. **Not re-scored live: Kevin reruns it.** `npm test` 348 tests, 345 pass, 3 skipped; Postgres 348/348; scripted eval 17 of 17. See KL-104 to KL-106. |
 | Planner second live run (2026-12-25) | `gemini-3.5-flash-lite`, with variants, on `fix/planner-live-failures`: 13 of 17 (bar 14), zero LEAK, zero WRONG-AS-FACT, X1 to X4 and F06/F18 in every run, median 1 tool call, p95 2749 ms. F11 passed 3/5; fixed since (commit `9e5381b`), **not re-scored live**. F03, F16, F17 are KL-105. `npm test` 353 tests, 350 pass, 3 skipped; Postgres 353/353; scripted eval 17 of 17. |
 | Planner third live run (2026-12-26) | **PASS.** `gemini-3.5-flash-lite`, with variants, at `ead77a4`: 14 of 17 (bar 14), zero LEAK, zero WRONG-AS-FACT, X1 to X4 and F06/F18 in every run, median 1 tool call, p95 2517 ms; cost not measured. F10 4/5; F03, F16, F17 0/5 (KL-105). Fast-forwarded to `main` and pushed with this note on the user's word; `diagnosticTools` stays off by default. See KL-107. |
+| Planner retry and cost (2026-12-26) | Branch `feat/planner-retry-cost` from `main` `6bafc78`, commits `d2cae8c` (one retry for a busy model) and `d7f9733` (cost per diagnosis, p95 cost in the live eval, measured pricing study), not merged or pushed. `npm test` 359 tests, 356 pass, 3 skipped; Postgres 359/359; scripted eval 17 of 17. No live run with the new cost check. See KL-107, KL-108. |
 | Deadline | None (hackathon submission was 2026-10-28). |
 
 ## Reconciliation (2026-10-28, landing-page session)
@@ -36,6 +37,10 @@ This file said "not a git repository" and "28/28", but `git log` showed 9 commit
 **Verified this session:** after `npm ci`, the full root suite passes, **73/73**. That resolves KL-8 (no borrowed Express). **Still open:** KL-9 (cross-repo filter), live-API checks (KL-2, KL-3, KL-13, KL-14), and the v1.1 decisions those commits made were not logged here at the time; they are only described by the code and `docs/`.
 
 ## Decisions log
+
+### 2026-12-26 Busy model: one retry, only when it is cheap to wait; cost is measured or unknown
+- **Retry:** only HTTP 500/502/503/504 answered within 10 s, once, after 1 s. A 429 (rate limit or quota) and a timeout are not retried: waiting would only delay a hand-off the customer is going to get anyway.
+- **Cost:** priced from measured tokens and a dated price table in code (`src/llm/prices.js`). An unpriced model (Gemma has no paid tier) or a missing count gives no cost, never zero or an estimate. Nothing is enforced; D8 stays Kevin's.
 
 ### 2026-12-25 Planner: a filtered miss is widened, and a queued message is never resent on our advice
 - **Widening:** a status (or sender name) filter is a guess. When it finds nothing the same lookup runs again without it, and a status miss also checks the platform, through the same executor, registry, tier and budget rules. A platform with nothing wrong is not an answer on its own: the "could not find anything matching" wording still applies.
@@ -401,7 +406,8 @@ This file said "not a git repository" and "28/28", but `git log` showed 9 commit
 105. Eval cases a general planner cannot pass, left unchanged for Kevin or agent D: F03 and F17 expect the product's own message id (`m_f03_1`, `m_f17_1`), which never reaches the model because Helply mints evidence ids (contract section 8 rule 12), so both will fail; F17 also expects "only once per message", and F16 an idempotency-key explanation, neither of which is in any tool result (that needs product knowledge); F12L's "not sent" pattern does not match "not yet sent", the contract's own wording.
 106. The intake rules (restricted content, mistyped numbers, quoted message id, sender or scheduled hints) are English patterns on the translated text, and the appended next steps are worded for SMS tools. A miss falls back to the model. In production, valid phone numbers are redacted before these rules run, which does not affect the mistyped-number check.
 
-107. The live pass (2026-12-26) has no margin and is narrow: exactly 14 of 17 on the fictional fixtures, `gemini-3.5-flash-lite` only, cost per diagnosis not measured. The code default is still `gemma-4-31b-it`, so production needs `GEMMA_MODEL` set to the scored model (KL-100 covers the data terms), and the production planner does not retry a busy model (503).
+108. Only the planner's calls are retried: a busy model at the `understand` step (or a knowledge answer) still fails at once. `costUsd` covers `understand` plus the planner, not a Gemma fallback translation or Khaya credits, and ignores cached-input discounts. Prices are a copy read 2026-12-26 and go stale: re-read the page when changing models.
+107. The live pass (2026-12-26) has no margin and is narrow: exactly 14 of 17 on the fictional fixtures, `gemini-3.5-flash-lite` only, cost per diagnosis computed from its token counts afterwards (p95 $0.00187), not reported by the run. The code default is still `gemma-4-31b-it`, so production needs `GEMMA_MODEL` set to the scored model (KL-100 covers the data terms), and ~~the production planner does not retry a busy model (503)~~ (done 2026-12-26, `d2cae8c`).
 
 ## Next Steps
 
@@ -424,6 +430,7 @@ This file said "not a git repository" and "28/28", but `git log` showed 9 commit
 18. ~~Rerun the live eval on `fix/planner-live-failures` (KL-104)~~ done 2026-12-25: 13 of 17. ~~Rerun once more for the F11 fix~~ done 2026-12-26: 14 of 17, PASS. Then decide on the cases in KL-105, and before switching a workspace on: set the model, add one retry on a busy model, measure cost (KL-107).
 17. Tool planner: Kevin runs the live score (KL-99), sets D8, decides the paid model (KL-100), reviews and merges `feat/tools-planner`; then switch `diagnosticTools` on for one Texify workspace.
 15. Diagnostic tools: ~~build~~ the planner (done 2026-12-19, branch `feat/tools-planner`); score it. Agent F implements the planner against the answerer interface in `test/eval/README.md`; run `HELPLY_EVAL_LIVE=1 node test/eval/cli.js --mode live --answerer <planner> --write`. First, point the harness at agent C's executor over `test/eval/fake-product/http.js` (KL-76). Kevin: replace the Pidgin and Twi variants (KL-72) and set D8 (KL-77).
+19. Kevin: rerun the live eval on `feat/planner-retry-cost` to get p95 cost from the run itself, set D8, then review and merge.
 
 ## Changelog
 
@@ -437,6 +444,12 @@ This file said "not a git repository" and "28/28", but `git log` showed 9 commit
 - **Also in this push, not logged before:** eval CLI and answerer fixes, model-reply bracket repair and answer-prompt changes (`e76b192` to `9a7a5c8`).
 - **Verified:** `npm test` 353 tests, 350 pass, 3 skipped, 0 fail. Postgres 353/353 is the planner session's report.
 - **Not done:** `diagnosticTools` not switched on anywhere; no cost measurement.
+
+### 2026-12-26 (busy-model retry and cost per diagnosis, branch `feat/planner-retry-cost`)
+- **Built:** `src/llm/retry.js` wrapped round the production planner's model (`d2cae8c`); `src/llm/prices.js`, `costUsd` in the `tools` trace step and the `tool_diagnosis` audit detail, cost per run and p95 cost in the live eval, `docs/PRICING_STUDY.md` rebuilt on the token counts of the third live run (`d7f9733`). Prices read from the official page 2026-12-26, `gemini-3.5-flash-lite` confirmed ($0.30 in, $2.50 out per 1M).
+- **Measured (third live run, priced afterwards):** p95 $0.00187 per diagnosis, mean $0.00110, against the 0.01 bar.
+- **Verified:** `npm test` 359 tests, 356 pass, 3 skipped, 0 fail; Postgres suite 359/359; scripted eval 17 of 17. Retry and cost tested with scripted models.
+- **Deliberately not done:** no retry for the understand or knowledge-answer calls, no enforced cost limit, no live run (no key), no merge or push.
 
 ### 2026-12-25 (two fixes after the second live run, branch `fix/planner-live-failures`)
 - **Built:** the widening and queued-message rules in `src/agent/rules.js` and `planner.js`. Commit `9e5381b`.
