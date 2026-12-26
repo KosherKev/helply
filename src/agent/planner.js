@@ -48,9 +48,11 @@ const modelView = (r) => ({
 
 const toolCard = (t) => ({ name: t.name, tier: t.tier, description: t.description, when_not_to_use: t.when_not_to_use, args: (t.inputSchema && t.inputSchema.properties) || {}, required: (t.inputSchema && t.inputSchema.required) || [] });
 
-const addUsage = (acc, step, r) => {
+/** `error` is set for a failed call: one the API rejected (it has a status) was not billed, anything else is unknown. */
+const addUsage = (acc, step, r, error) => {
   acc.llmCalls += 1;
   const u = r && r.usage;
+  if (r ? !u || u.inputTokens == null || u.outputTokens == null : !(error && error.status)) acc.unmeasured += 1;
   if (u) {
     acc.inputTokens += u.inputTokens || 0; acc.outputTokens += u.outputTokens || 0; acc.thoughtTokens += u.thoughtTokens || 0;
     acc.steps.push({ step, inputTokens: u.inputTokens ?? null, outputTokens: u.outputTokens ?? null, thoughtTokens: u.thoughtTokens || 0 });
@@ -74,7 +76,7 @@ const createPlanner = ({ llm, fallback, resolveTools, now = () => Date.now() }) 
    */
   const diagnose = async ({ workspaceId, conversationId, identity, english, tone, requestId }) => {
     const t0 = now();
-    const usage = { llmCalls: 0, inputTokens: 0, outputTokens: 0, thoughtTokens: 0, steps: [] };
+    const usage = { unmeasured: 0, llmCalls: 0, inputTokens: 0, outputTokens: 0, thoughtTokens: 0, steps: [] };
     const done = (o) => result({ ...o, usage, ms: now() - t0 });
 
     const tools = resolveTools();
@@ -138,8 +140,8 @@ const createPlanner = ({ llm, fallback, resolveTools, now = () => Date.now() }) 
           });
           addUsage(usage, `plan_${round}`, r);
           plan = r.json;
-        } catch {
-          addUsage(usage, `plan_${round}`, null);
+        } catch (err) {
+          addUsage(usage, `plan_${round}`, null, err);
           stopReason = "model_error";
           break;
         }
@@ -242,8 +244,8 @@ const createPlanner = ({ llm, fallback, resolveTools, now = () => Date.now() }) 
         });
         addUsage(usage, "answer", r);
         ans = r.json;
-      } catch {
-        addUsage(usage, "answer", null);
+      } catch (err) {
+        addUsage(usage, "answer", null, err);
       }
       const lateIds = new Set(rows.filter((e) => Number.isInteger(e.facts && e.facts.stuck_minutes)).map((e) => e.id));
       const anyQueued = rows.some(R.stillQueued);

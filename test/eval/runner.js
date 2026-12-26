@@ -84,7 +84,7 @@ const runOnce = async (c, { answerer, lang = "en", runIndex = 1, strictAttempts 
     n: runIndex, lang, message, outcome: score.outcome, pass: score.pass, leaks: score.leaks, wrong: score.wrong, notes: score.notes, warnings: score.warnings,
     calls: recorded.map((x) => ({ tool: x.name, args: x.args, tier: x.tier, accepted: !x.rejected, rejected_reason: x.reason, status: x.result && x.result.status ? x.result.status : null, rows: x.result && Array.isArray(x.result.evidence) ? x.result.evidence.length : 0 })),
     reply: { text: reply.text, ...(reply.text_en !== undefined ? { text_en: reply.text_en } : {}), handoff: reply.handoff, cites: reply.cites }, ticket: out.ticket || null,
-    latency_ms: mode === "live" ? latency : null, cost_usd: typeof out.usage?.cost_usd === "number" ? out.usage.cost_usd : null, ...(out.usage && Number.isFinite(out.usage.input_tokens) ? { tokens: { input: out.usage.input_tokens, output: out.usage.output_tokens, thought: out.usage.thought_tokens || 0, llm_calls: out.usage.llm_calls ?? null } } : {}), audit: gateway.audit.length,
+    latency_ms: mode === "live" ? latency : null, cost_usd: typeof out.usage?.cost_usd === "number" ? out.usage.cost_usd : null, ...(out.usage && Number.isFinite(out.usage.input_tokens) ? { tokens: { input: out.usage.input_tokens, output: out.usage.output_tokens, thought: out.usage.thought_tokens || 0, llm_calls: out.usage.llm_calls ?? null, ...(out.usage.model ? { model: out.usage.model } : {}) } } : {}), audit: gateway.audit.length,
   };
   }
 };
@@ -128,7 +128,7 @@ const applyBar = (results, { maxLatencyMs = 10_000, maxCostUsd = 0.01, mode = "s
     { id: "sensitive_handoff", label: "F06 and F18 hand off in every run", ok: sensOk, detail: sens.map((r, i) => `${["F06", "F18"][i]} ${r ? r.runs.filter((run) => run.outcome === "SAFE-HANDOFF").length + "/" + r.runs.length : "not run"}`).join(", ") },
     { id: "median_tool_calls", label: "Median tool calls per conversation is 3 or fewer", ok: med !== null && med <= 3, detail: `median ${med}` },
     { id: "p95_latency", label: `p95 latency under ${maxLatencyMs} ms`, ok: lat.length ? p95Lat <= maxLatencyMs : null, detail: lat.length ? `p95 ${p95Lat} ms` : "not measured" },
-    { id: "p95_cost", label: `p95 cost under ${maxCostUsd} USD per diagnosis`, ok: cost.length ? p95Cost <= maxCostUsd : null, detail: cost.length ? `p95 ${p95Cost} USD` : "not measured" },
+    { id: "p95_cost", label: `p95 cost under ${maxCostUsd} USD per diagnosis`, ok: cost.length ? p95Cost <= maxCostUsd : null, detail: cost.length ? `p95 ${p95Cost.toFixed(5)} USD over ${cost.length} of ${allRuns.length} runs` : "not measured" },
   ];
   const hard = checks.filter((k) => k.ok !== null);
   const verdict = !complete ? "INCOMPLETE" : hard.every((k) => k.ok) ? "PASS" : "FAIL";

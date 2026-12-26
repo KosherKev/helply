@@ -16,6 +16,7 @@ const { load } = require("../src/config");
 const P = require("../src/agent/prompts");
 const { withBusyRetry } = require("../src/llm/retry");
 const { LlmError } = require("../src/llm/gemma");
+const { costUsd } = require("../src/llm/prices");
 
 const SENDS = "texify.get_recent_sends";
 const STANDING = "texify.get_account_standing";
@@ -549,7 +550,7 @@ test("a held message that is no longer queued still says to try again once sendi
   assert.doesNotMatch(q.reply, /check its status before/);
 });
 
-// ── Busy model ─────────────────────────────────────────────────────────────────────────────────────────────
+// ── Busy model and cost ─────────────────────────────────────────────────────────────────────────────────────────────
 
 const apiError = (status, retryable) => new LlmError(`Model API ${status ?? "unreachable"}`, { status, retryable });
 /** Fails with `errors` in turn, then answers. */
@@ -599,4 +600,30 @@ test("the production planner retries a busy model once, then hands off with no l
     assert.equal(h.reply.english, FALLBACK.logsDown);
     assert.equal(s.fake.calls.length, calls, "no lookup after a model that stayed busy");
   } finally { await s.close(); }
+});
+
+test("a tool diagnosis records its measured tokens and cost in the trace and the audit", async () => {
+  const s = await ready();
+  try {
+    const priced = agentLlm(scriptedLlm({ plans: [{ calls: [{ tool: SENDS, args: {} }] }], answer: citeAll("Your last send failed.") }));
+    const llm = { model: "gemini-3.5-flash-lite", generate: (a) => priced.generate(a) };
+    const audits = [];
+    const r = await agentFor(s, llm, async () => { throw new Error("no log source"); }).handleMessage({ text: "My message did not arrive", token: tokenFor(s), ctx: { workspaceId: WS, diagnosticTools: true, conversationId: "conv_cost", audit: async (a) => audits.push(a) } });
+    const t = r.trace.find((x) => x.step === "tools");
+    // understand 80 in / 30 out, plan 100 / 20, answer 200 / 60, at $0.30 and $2.50 per million
+    assert.equal(t.costUsd, Number(((380 * 0.3 + 110 * 2.5) / 1e6).toFixed(8)));
+    assert.deepEqual(audits.at(-1).detail.tokens, { in: 380, out: 110, thoughts: 0, llmCalls: 3 });
+    assert.equal(audits.at(-1).detail.costUsd, t.costUsd);
+  } finally { await s.close(); }
+});
+
+test("cost is unknown, never guessed: an unpriced model, missing counts; the price page's dates are honoured", () => {
+  const use = { inputTokens: 1_000_000, outputTokens: 1_000_000, thoughtTokens: 1_000_000 };
+  assert.equal(costUsd("gemini-3.5-flash-lite", use), 5.3);
+  assert.equal(costUsd("models/gemini-3.5-flash-lite", use), 5.3);
+  assert.equal(costUsd("gemma-4-31b-it", use), null);
+  assert.equal(costUsd("constructor", use), null);
+  assert.equal(costUsd("gemini-3.5-flash-lite", { inputTokens: 10, outputTokens: null }), null);
+  assert.equal(costUsd("gemini-3.8-flash", use, Date.parse("2026-12-31T23:00:00Z")), 8.25);
+  assert.equal(costUsd("gemini-3.8-flash", use, Date.parse("2027-01-01T00:00:00Z")), 16.5);
 });

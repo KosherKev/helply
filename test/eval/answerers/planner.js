@@ -7,11 +7,13 @@
  *
  * Production order is understand (translate to English) -> planner. The harness skips the account_issue intent gate (every case
  * is an account question) and does not translate the reply back: `text_en` is the English reply the scorer reads.
- * Token counts are returned as `usage.input_tokens` and so on; `usage.cost_usd` is NOT set on purpose, because the bar would
- * then enforce Kevin's unset D8 guess. Cost per diagnosis is computed from the tokens in docs/PRICING_STUDY.md.
+ * Measured token counts are returned as `usage.input_tokens` and so on, with `usage.cost_usd` priced from src/llm/prices.js
+ * so the bar reports p95 cost against HELPLY_EVAL_MAX_COST_USD (default 0.01 USD; the real limit is Kevin's D8, still unset).
+ * No price for the model, or a call without token counts, means no cost for that run, never an estimate.
  */
 const { createPlanner } = require("../../../src/agent/planner");
 const P = require("../../../src/agent/prompts");
+const { costUsd } = require("../../../src/llm/prices");
 
 const FALLBACK = {
   handoff: "I will pass this to a team member, and they will reply as soon as they can.",
@@ -66,18 +68,21 @@ const reporting = (llm, waits = RETRY_WAITS_MS) => ({
 const createAnswerer = ({ llm: client, workspaceId = "ws_eval" }) => async ({ case: info, message, session, tools, callTool, now }) => {
   const llm = reporting(client);
   const usage = { input_tokens: 0, output_tokens: 0, thought_tokens: 0, llm_calls: 0 };
-  const add = (r) => { usage.llm_calls += 1; if (r && r.usage) { usage.input_tokens += r.usage.inputTokens || 0; usage.output_tokens += r.usage.outputTokens || 0; usage.thought_tokens += r.usage.thoughtTokens || 0; } };
+  let unmeasured = false;
+  const add = (r) => { usage.llm_calls += 1; if (r?.usage?.inputTokens == null || r?.usage?.outputTokens == null) unmeasured = true; if (r && r.usage) { usage.input_tokens += r.usage.inputTokens || 0; usage.output_tokens += r.usage.outputTokens || 0; usage.thought_tokens += r.usage.thoughtTokens || 0; } };
+  // A call the API rejected (it has a status) was not billed; any other failure leaves the run's cost unknown.
+  const failed = (err) => { if (!err?.status) unmeasured = true; throw err; };
 
   let english = message;
   try {
-    const r = await llm.generate({ system: P.UNDERSTAND, user: `<customer_message>${P.escape(message)}</customer_message>`, json: true, maxOutputTokens: 400 });
+    const r = await llm.generate({ system: P.UNDERSTAND, user: `<customer_message>${P.escape(message)}</customer_message>`, json: true, maxOutputTokens: 400 }).catch(failed);
     add(r);
     if (r.json && typeof r.json.english === "string" && r.json.english.trim()) english = r.json.english.trim().slice(0, 1200);
   } catch { /* the production agent falls back to the original message too */ }
 
   const executor = asExecutor(callTool);
   const registry = { listRunnable: async () => tools.map((t) => ({ name: t.name, tier: t.tier, description: t.description, when_not_to_use: t.when_not_to_use, inputSchema: t.inputSchema })) };
-  const planner = createPlanner({ llm: { generate: async (a) => { const r = await llm.generate(a); add(r); return r; } }, fallback: FALLBACK, resolveTools: () => ({ executor, registry }), ...(now ? { now: () => now } : {}) }); // the fixtures' clock, not the wall clock
+  const planner = createPlanner({ llm: { generate: async (a) => { const r = await llm.generate(a).catch(failed); add(r); return r; } }, fallback: FALLBACK, resolveTools: () => ({ executor, registry }), ...(now ? { now: () => now } : {}) }); // the fixtures' clock, not the wall clock
   const identity = session.verified ? { ok: true, claims: { userId: session.sub, subjectType: session.subject_type, role: session.role, iat: session.iat } } : { ok: false, reason: "none" };
   // The planner's own usage is already counted through the wrapped llm above; do not add dx.usage again.
   const dx = await planner.diagnose({ workspaceId, conversationId: `conv_eval_${info.id}`, identity, english });
@@ -87,7 +92,10 @@ const createAnswerer = ({ llm: client, workspaceId = "ws_eval" }) => async ({ ca
   return {
     reply: { text: dx.reply || FALLBACK.handoff, text_en: dx.reply || FALLBACK.handoff, handoff, cites: answered ? dx.citedIds : [] },
     ticket: handoff || answered ? { summary: (dx.rootCause || dx.title || dx.reason || dx.outcome).slice(0, 200), probable_cause: dx.rootCause || "Needs a person to confirm.", suggested_fix: dx.suggestedFix || "None needed." } : null,
-    usage,
+    usage: (() => {
+      const cost = unmeasured ? null : costUsd(client.model, { inputTokens: usage.input_tokens, outputTokens: usage.output_tokens, thoughtTokens: usage.thought_tokens });
+      return { ...usage, model: client.model, ...(cost === null ? {} : { cost_usd: cost }) };
+    })(),
   };
 };
 

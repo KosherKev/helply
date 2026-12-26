@@ -53,7 +53,7 @@ input = {
 output = {
   reply:  { text, text_en?, handoff: boolean, cites: ["ev_001", ...] },
   ticket: { summary, probable_cause, suggested_fix, ... } | null,
-  usage?: { cost_usd },                    // optional; enables the cost check
+  usage?: { cost_usd, input_tokens, output_tokens, thought_tokens, llm_calls, model }, // optional; cost_usd enables the cost check
   toolCalls?: [{ name, args, tier, rejected, reason, result }],   // only if the answerer used its own executor and not callTool
   evidenceIds?: [...],                     // only together with toolCalls
 }

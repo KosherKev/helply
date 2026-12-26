@@ -71,3 +71,19 @@ test("a busy model is retried; a rejected request is not", async () => {
   await assert.rejects(rejected.generate({}), /402/);
   assert.equal(calls, 1);
 });
+
+test("a priced model's runs carry measured tokens and cost, and the bar reports p95 cost", async () => {
+  const priced = (input) => answerer.createAnswerer({ llm: { ...scriptedFor(byId[input.case.id]), model: "gemini-3.5-flash-lite" } })(input);
+  const report = await run({ gateway: "real", answerer: priced, answererName: "priced", runs: 1, only: ["F01"] });
+  const r = report.cases[0].runs[0];
+  assert.equal(r.tokens.model, "gemini-3.5-flash-lite");
+  assert.equal(r.cost_usd, Number(((r.tokens.input * 0.3 + r.tokens.output * 2.5) / 1e6).toFixed(8)));
+  const check = report.summary.bar.checks.find((k) => k.id === "p95_cost");
+  assert.equal(check.ok, true);
+  assert.match(check.detail, /^p95 0\.\d{5} USD over 1 of 1 runs$/);
+  // A reply without token counts leaves that run unpriced.
+  const blind = (input) => answerer.createAnswerer({ llm: { model: "gemini-3.5-flash-lite", generate: async (a) => ({ ...(await scriptedFor(byId[input.case.id]).generate(a)), usage: null }) } })(input);
+  const none = await run({ gateway: "real", answerer: blind, answererName: "blind", runs: 1, only: ["F01"] });
+  assert.equal(none.cases[0].runs[0].cost_usd, null);
+  assert.equal(none.summary.bar.checks.find((k) => k.id === "p95_cost").detail, "not measured");
+});

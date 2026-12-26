@@ -12,6 +12,7 @@ const { HttpError } = require("../errors");
 const P = require("./prompts");
 const { createPlanner } = require("./planner");
 const { withBusyRetry } = require("../llm/retry");
+const { costUsd } = require("../llm/prices");
 
 const FALLBACK = {
   handoff: "I will pass this to a team member, and they will reply as soon as they can.",
@@ -47,6 +48,12 @@ const cleanText = (text, max = 400) =>
 
 const createSupportAgent = ({ config, llm, language, store, fetchImpl = fetch, now = () => Date.now(), resolveTools = () => null }) => {
   const planner = createPlanner({ llm: withBusyRetry(llm), fallback: FALLBACK, resolveTools, now });
+  /** Tokens and price of one diagnosis: the understand call plus the planner's. Unknown stays unknown (null cost). */
+  const diagnosisUsage = (u, dx) => {
+    const tokens = { in: dx.usage.inputTokens + (u.tokens?.in || 0), out: dx.usage.outputTokens + (u.tokens?.out || 0), thoughts: dx.usage.thoughtTokens + (u.tokens?.thoughts || 0), llmCalls: dx.usage.llmCalls + 1 };
+    const measured = !dx.usage.unmeasured && u.tokens?.in != null && u.tokens?.out != null;
+    return { tokens, costUsd: measured ? costUsd(llm.model, { inputTokens: tokens.in, outputTokens: tokens.out, thoughtTokens: tokens.thoughts }, now()) : null };
+  };
   const understand = async (message, hint, history = []) => {
     const fallback = { language: LANGS.has(hint) ? hint : "en", english: message, intent: "general_question", hints: {} };
     try {
@@ -192,8 +199,9 @@ const createSupportAgent = ({ config, llm, language, store, fetchImpl = fetch, n
       } else {
         const dx = ctx.diagnosticTools && planner ? await planner.diagnose({ workspaceId: ctx.workspaceId, conversationId, identity, english, tone: ctx.tone, requestId: ctx.requestId }) : null;
         if (dx && dx.outcome !== "no_tools") {
-          mark("tools", { outcome: dx.outcome, reason: dx.reason, calls: dx.calls.length, rounds: dx.rounds, dropped: dx.dropped, tokens: { in: dx.usage.inputTokens, out: dx.usage.outputTokens, thoughts: dx.usage.thoughtTokens, llmCalls: dx.usage.llmCalls }, ms: dx.ms, model: llm.model });
-          (await audit({ action: "tool_diagnosis", detail: { userId: identity.claims.userId, conversationId, outcome: dx.outcome, calls: dx.calls, rounds: dx.rounds } }));
+          const spent = diagnosisUsage(u, dx);
+          mark("tools", { outcome: dx.outcome, reason: dx.reason, calls: dx.calls.length, rounds: dx.rounds, dropped: dx.dropped, tokens: { in: dx.usage.inputTokens, out: dx.usage.outputTokens, thoughts: dx.usage.thoughtTokens, llmCalls: dx.usage.llmCalls }, costUsd: spent.costUsd, ms: dx.ms, model: llm.model });
+          (await audit({ action: "tool_diagnosis", detail: { userId: identity.claims.userId, conversationId, outcome: dx.outcome, calls: dx.calls, rounds: dx.rounds, ...spent } }));
           replyEnglish = dx.reply;
           needsHuman = dx.needsHuman;
           if (dx.outcome === "sign_in") {
