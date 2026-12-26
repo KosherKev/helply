@@ -33,6 +33,7 @@
 | `logs/evidence.js` | Validates model hints, queries, **re-checks scope on every row**, redacts, ranks, caps, assigns ids `L1..Ln`. |
 | `logs/redact.js` | Key-based and pattern-based redaction (JWTs, bearer tokens, API keys, emails, Ghana phone numbers, Luhn-valid card numbers). |
 | `llm/gemma.js` | Gemma 4 over the Gemini API. One file to swap for a self-hosted endpoint. |
+| `llm/retry.js` | One retry for a busy model, behind the same `generate` interface (used by the tool planner). |
 | `language/` | Khaya client (translate, ASR, TTS) and the language layer with fallback and similarity. |
 | `agent/supportAgent.js` | The pipeline above, plus output cleaning and citation validation. |
 | `store/store.js` | The store facade: an async repository (`store/repo.js`) bound to one workspace for the agent. Every call returns a promise. |

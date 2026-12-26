@@ -11,6 +11,7 @@ const { similarity } = require("../language");
 const { HttpError } = require("../errors");
 const P = require("./prompts");
 const { createPlanner } = require("./planner");
+const { withBusyRetry } = require("../llm/retry");
 
 const FALLBACK = {
   handoff: "I will pass this to a team member, and they will reply as soon as they can.",
@@ -45,7 +46,7 @@ const cleanText = (text, max = 400) =>
     .slice(0, max);
 
 const createSupportAgent = ({ config, llm, language, store, fetchImpl = fetch, now = () => Date.now(), resolveTools = () => null }) => {
-  const planner = createPlanner({ llm, fallback: FALLBACK, resolveTools, now });
+  const planner = createPlanner({ llm: withBusyRetry(llm), fallback: FALLBACK, resolveTools, now });
   const understand = async (message, hint, history = []) => {
     const fallback = { language: LANGS.has(hint) ? hint : "en", english: message, intent: "general_question", hints: {} };
     try {

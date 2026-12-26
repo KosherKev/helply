@@ -14,6 +14,8 @@ const { createStore } = require("../src/store/store");
 const { sign, verify } = require("../src/identity/token");
 const { load } = require("../src/config");
 const P = require("../src/agent/prompts");
+const { withBusyRetry } = require("../src/llm/retry");
+const { LlmError } = require("../src/llm/gemma");
 
 const SENDS = "texify.get_recent_sends";
 const STANDING = "texify.get_account_standing";
@@ -545,4 +547,56 @@ test("a held message that is no longer queued still says to try again once sendi
   const q = await world({ [SENDS]: sends({ status: "queued" }) }, careful).run("still sending");
   assert.match(q.reply, /do not send it again yet/);
   assert.doesNotMatch(q.reply, /check its status before/);
+});
+
+// ── Busy model ─────────────────────────────────────────────────────────────────────────────────────────────
+
+const apiError = (status, retryable) => new LlmError(`Model API ${status ?? "unreachable"}`, { status, retryable });
+/** Fails with `errors` in turn, then answers. */
+const flaky = (errors, clock = { t: 0 }, tookMs = 0) => {
+  const seen = { calls: 0, waits: [] };
+  const llm = withBusyRetry({ model: "m", generate: async () => { seen.calls += 1; clock.t += tookMs; const e = errors.shift(); if (e) throw e; return { json: { ok: true } }; } }, { sleep: async (ms) => seen.waits.push(ms), now: () => clock.t });
+  return { llm, seen };
+};
+
+test("a busy model is tried once more after a short wait, and only once", async () => {
+  for (const status of [500, 502, 503, 504]) {
+    const { llm, seen } = flaky([apiError(status, true)]);
+    assert.deepEqual((await llm.generate({})).json, { ok: true });
+    assert.deepEqual([seen.calls, seen.waits], [2, [1000]]);
+  }
+  const twice = flaky([apiError(503, true), apiError(503, true)]);
+  await assert.rejects(twice.llm.generate({}), /503/);
+  assert.equal(twice.seen.calls, 2);
+  assert.equal(twice.llm.model, "m");
+});
+
+test("no retry and no wait for quota or rate limit, a rejected request, a timeout, an empty reply or a slow busy answer", async () => {
+  const cases = [apiError(429, true), apiError(400, false), apiError(401, false), apiError(null, true), new LlmError("Empty model response"), new Error("bug")];
+  for (const err of cases) {
+    const { llm, seen } = flaky([err]);
+    await assert.rejects(llm.generate({}), (e) => e === err);
+    assert.deepEqual([seen.calls, seen.waits], [1, []], err.message);
+  }
+  const slow = flaky([apiError(503, true)], { t: 0 }, 11_000);
+  await assert.rejects(slow.llm.generate({}), /503/);
+  assert.deepEqual([slow.seen.calls, slow.seen.waits], [1, []]);
+});
+
+test("the production planner retries a busy model once, then hands off with no lookup", async () => {
+  const s = await ready();
+  try {
+    let busy = 1;
+    const priced = agentLlm(scriptedLlm({ plans: [{ calls: [{ tool: SENDS, args: {} }] }], answer: citeAll("Your last send failed.") }));
+    const llm = { model: "m", generate: async (a) => { if (a.system === P.PLAN && busy > 0) { busy -= 1; throw apiError(503, true); } return priced.generate(a); } };
+    const ask = () => agentFor(s, llm, async () => { throw new Error("no log source"); }).handleMessage({ text: "My message did not arrive", token: tokenFor(s), ctx: { workspaceId: WS, diagnosticTools: true, conversationId: "conv_busy" } });
+    assert.equal((await ask()).trace.find((x) => x.step === "tools").outcome, "answered");
+
+    busy = 2;
+    const calls = s.fake.calls.length;
+    const h = await ask();
+    assert.equal(h.needsHuman, true);
+    assert.equal(h.reply.english, FALLBACK.logsDown);
+    assert.equal(s.fake.calls.length, calls, "no lookup after a model that stayed busy");
+  } finally { await s.close(); }
 });
