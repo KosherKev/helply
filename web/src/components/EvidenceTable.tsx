@@ -1,5 +1,6 @@
 import type { LogLine } from '../types'
 import { cx } from './ui'
+import { checkedAt, factList, isToolEvidence, kindLabel, type ToolEvidence } from './toolEvidence'
 
 const MASK = /(\[REDACTED\]|\[email\]|\[phone\]|\[card\]|\[jwt\]|\[api-key\])/g
 
@@ -18,7 +19,32 @@ export function Plain({ text }: { text: string }) {
 
 const statusTone = (s: number | null) => (s === null ? 'bg-ice text-muted' : s >= 500 ? 'bg-danger-50 text-danger' : s >= 400 ? 'bg-warn-50 text-warn' : 'bg-ok-50 text-ok')
 
+function ToolTable({ rows, cited }: { rows: ToolEvidence[]; cited: string[] }) {
+  return (
+    <div className="overflow-x-auto rounded-xl border border-line">
+      <table className="w-full min-w-[520px] border-collapse text-left">
+        <caption className="sr-only">Tool results the answer relied on</caption>
+        <thead className="bg-ice text-xs uppercase tracking-wide text-muted">
+          <tr><th scope="col" className="px-3 py-2">Evidence</th><th scope="col" className="px-3 py-2">Checked</th><th scope="col" className="px-3 py-2">What</th><th scope="col" className="px-3 py-2">Facts</th></tr>
+        </thead>
+        <tbody>
+          {rows.map((r) => (
+            <tr key={r.id} className={cx('border-t border-line align-top', cited.includes(r.id) && 'bg-warn-50')}>
+              <td className="log-mono px-3 py-2 font-medium">{r.id}{cited.includes(r.id) && <span className="sr-only"> (cited)</span>}</td>
+              <td className="log-mono whitespace-nowrap px-3 py-2">{checkedAt(r.observed_at)}</td>
+              <td className="px-3 py-2">{kindLabel(r.kind)}</td>
+              <td className="log-mono break-words px-3 py-2">{factList(r.facts).map(([k, v]) => <div key={k}><span className="text-muted">{k}: </span><Plain text={v} /></div>)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  )
+}
+
 export function EvidenceTable({ lines, cited = [] }: { lines: LogLine[]; cited?: string[] }) {
+  const tools = (lines as unknown[]).filter(isToolEvidence)
+  if (tools.length) return <ToolTable rows={tools} cited={cited} />
   return (
     <div className="overflow-x-auto rounded-xl border border-line">
       <table className="w-full min-w-[640px] border-collapse text-left">

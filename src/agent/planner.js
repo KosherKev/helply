@@ -260,7 +260,7 @@ const createPlanner = ({ llm, fallback, resolveTools, now = () => Date.now() }) 
         if (notTheirCredits && R.ADVISES_CREDITS.test(text)) continue; // held on our side: never send the customer to top up
         keep(text, ids);
       }
-      const extra = R.completions(rows, kept.join(" "), now());
+      const extra = R.completions(rows, kept.join(" "), now(), english);
       for (const c of extra.sentences) keep(c.text, c.ids);
       codeNeedsHuman = extra.needsHuman;
     }

@@ -421,6 +421,13 @@ test("a cause read from current state is worded as most likely; a recorded failu
   assert.match(s.reply, /reschedule/);
 });
 
+test("asking for the balance is answered with the balance, without inventing a problem to explain", async () => {
+  const llm = scriptedLlm({ plans: [{ calls: [{ tool: STANDING, args: {} }] }], answer: claims("Your balance is 0 credits.") });
+  const r = await world({ [STANDING]: acct({ sms_balance: 0, low_balance: true }) }, llm).run("What's my SMS balance?");
+  assert.match(r.reply, /0 credits/);
+  assert.doesNotMatch(r.reply, /most likely|reason|failed message/i);
+});
+
 test("the model asking for no lookup does not stop the usual checks; a clean result says what was checked and asks which message", async () => {
   const llm = scriptedLlm({ plans: [{ done: true, reply: "What do you mean?", handoff: true }], answer: claims("Everything reads delivered.") });
   const w = world({ [SENDS]: sends({ status: "delivered" }), [STATUS]: platformRow({}), [STANDING]: acct({}) }, llm);

@@ -457,6 +457,10 @@ This file said "not a git repository" and "28/28", but `git log` showed 9 commit
 
 ## Changelog
 
+### 2026-12-27 (tool evidence on screen, balance reply, branch `fix/tool-evidence-view`)
+- **Confirmed live first:** the Texify tools work end to end; "What's my SMS balance?" got a cited answer (T-0006).
+- **Fixed:** the dashboard drew tool results as log lines ("Invalid Date", dashes); they now have their own table. A bare balance question no longer gets "A low balance is the most likely reason", which is kept for reported problems.
+
 ### 2026-12-27 (account questions reach the tools, branch `fix/account-questions`)
 - **Found:** first signed-in Texify test, "What's my SMS balance": identity verified, intent `general_question`, knowledge base only, handed over (T-0005). The tools never ran.
 - **Changed:** the understand prompt counts questions about the customer's own current state as `account_issue`. The new test checks the wording only; the model's classification is not verified until a live retry.

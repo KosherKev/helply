@@ -160,6 +160,7 @@ const HOLDS_RESEND = /\b(do not|don't|never|no need to|avoid)\b[^.!?]{0,40}\b(re
 const withoutResendAdvice = (text) => String(text).split(/(?<=[.!?])\s+/).filter((s) => !ADVISES_RESEND.test(s) || HOLDS_RESEND.test(s)).join(" ");
 
 const rowsWith = (rows, fn) => rows.filter((r) => fn(r.facts || {}, r));
+const REPORTS_A_PROBLEM = /\b(not|cannot|unable|fail\w*|stuck|why|problem|issue|error|nothing|never|missing|broken|blocked|insufficient|reject\w*|refus\w*)\b|n['’]t\b/i;
 const inferredNothingRecorded = (rows) => !rows.some((r) => r.facts && (r.facts.failure_class || r.facts.stuck_minutes || (r.kind === "platform_status" && r.facts.kind && r.facts.kind !== "none")));
 
 /**
@@ -191,7 +192,7 @@ const composed = (rows, done) => {
  * Sentences appended to the model's claims when it left out what the evidence requires: the safe wording, then the next step.
  * @returns {{sentences:{text:string, ids:string[]}[], needsHuman:boolean}}
  */
-const completions = (rows, reply, nowMs) => {
+const completions = (rows, reply, nowMs, message) => {
   const out = [];
   let needsHuman = false;
   const said = () => `${reply} ${out.map((s) => s.text).join(" ")}`;
@@ -279,8 +280,11 @@ const completions = (rows, reply, nowMs) => {
   if (low.length && inferredNothingRecorded(rows)) {
     const bal = low[0].facts.sms_balance;
     if (Number.isInteger(bal)) say(new RegExp(`\\b${bal}\\b`), `Your SMS balance is ${bal} credits.`, ids(low));
-    say(HEDGE, "A low balance is the most likely reason, though no failed message records it.", ids(low));
-    say(/top[- ]?up/i, "Top up your credits before sending again.", ids(low));
+    // A reason is only offered when something went wrong: someone asking for their balance gets the balance.
+    if (REPORTS_A_PROBLEM.test(message)) {
+      say(HEDGE, "A low balance is the most likely reason, though no failed message records it.", ids(low));
+      say(/top[- ]?up/i, "Top up your credits before sending again.", ids(low));
+    }
   }
   return { sentences: out, needsHuman };
 };
