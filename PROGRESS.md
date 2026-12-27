@@ -8,7 +8,7 @@ Single source of truth for project state. Read top to bottom at the start of eve
 |---|---|
 | Current phase | **Post-submission: building it into a product.** Diagnostic tools: contract v1.0 frozen 2026-12-13 (`docs/TOOL_CONTRACT.md`, `docs/schemas/`), nothing built yet. First audit batch fixed 2026-12-10 (`docs/FEATURES_AUDIT.md` section 8). Storage moved behind an async driver with a Postgres backend 2026-12-11 (branch `claude/postgres-store-c15da9`, not merged). |
 | Blocking issues | Demo lockdown is **live and confirmed** (2026-12-11: saving Business details as the demo owner is refused with the shared-demo message). Open: F-02 (ChatFlow poller), F-12 to F-14, F-17 to F-26. |
-| Next action | Tools: agents B (package), C (executor), D (eval harness) and E (Texify) can start from the frozen contract; Kevin answers D4 and sets D8. Otherwise: Sign in as the demo owner on the live site and save Business details: it should be refused. Look over the demo workspace for anything strangers added (KL-59); confirm Render and Neon share a region; review ChatFlow branch `feat/helply-events-visitor-id`. |
+| Next action | **Board (2026-12-27):** (1) finish the Texify side of diagnostic tools (Next step 20); (2) Kevin: find why the Render free hours ran out; suspend the old `helply-pjww` service once DNS has caught up. Open code work: the tools setup screen (in progress in its own session) and `fix/dashboard-reload-signout` (awaiting merge). |
 | Diagnostic tools (agent C, 2026-12-13) | Helply-side executor and registry built in `src/tools/` on branch `feat/tools-executor` (commits `881592b`, `a3ddf99`, `c02ffd3`, `59a3b6b`), not merged. No planner uses it yet; no product serves tools yet. See KL-64 to KL-70. |
 | Repo state | Local `main` (440cb1d) holds the tools contract docs, unpushed; `feat/tools-executor` is rebased onto it, unpushed. Otherwise: `main` pushed at `c1fc99f`; this note is a local commit on top. |
 | Verified running | 2026-12-11 after the push: live `/health` is ok and `durable`, `/v1/config` shows demo mode and sign-up on, Vercel succeeded. The lockdown was then confirmed by a signed-in check on the live demo (read-only error shown). Before that, it was not observable from outside (a console key is set, so anonymous writes return 401 either way). |
@@ -37,6 +37,11 @@ This file said "not a git repository" and "28/28", but `git log` showed 9 commit
 **Verified this session:** after `npm ci`, the full root suite passes, **73/73**. That resolves KL-8 (no borrowed Express). **Still open:** KL-9 (cross-repo filter), live-API checks (KL-2, KL-3, KL-13, KL-14), and the v1.1 decisions those commits made were not logged here at the time; they are only described by the code and `docs/`.
 
 ## Decisions log
+
+### 2026-12-27 Helply items move to this board
+- The ChatFlow board now carries ChatFlow items only; Helply's are tracked here.
+- **Done, as reported by the ChatFlow planning session and by Kevin (not all checked here):** relay works with the FYP property; live test finished (one reply per visitor message; a team reply reached the widget; with the AI paused the visitor saw only ChatFlow's handoff text, agents were alerted, AI switched back on). **The Helply dashboard record of the paused-AI conversation was not checked.** `api.helplygh.online` now points at `helply-4uf6.onrender.com` (checked here). `GEMMA_MODEL=gemini-3.5-flash-lite` with a billed key; two Setup tests passed. D8 recorded and live. Old Gemini key deleted (Kevin). ChatFlow cron jobs, `CLIENT_URL`, and the widget address in Texify and FYP updated (Kevin).
+- **Portal uses the same ChatFlow property as texify.org** (Kevin).
 
 ### 2026-12-27 D8 limits set
 - **p95 time per diagnosis 10 s; p95 cost per diagnosis USD 0.01, model only (Khaya translation not included).** Kevin's decision, relayed by the ChatFlow planning session. They are the eval pass bar; nothing enforces them in production, and no Render variable is involved. Measured so far: p95 2.5 s, p95 USD 0.00187.
@@ -434,6 +439,9 @@ This file said "not a git repository" and "28/28", but `git log` showed 9 commit
 17. Tool planner: Kevin runs the live score (KL-99), sets D8, decides the paid model (KL-100), reviews and merges `feat/tools-planner`; then switch `diagnosticTools` on for one Texify workspace.
 15. Diagnostic tools: ~~build~~ the planner (done 2026-12-19, branch `feat/tools-planner`); score it. Agent F implements the planner against the answerer interface in `test/eval/README.md`; run `HELPLY_EVAL_LIVE=1 node test/eval/cli.js --mode live --answerer <planner> --write`. First, point the harness at agent C's executor over `test/eval/fake-product/http.js` (KL-76). Kevin: replace the Pidgin and Twi variants (KL-72) and set D8 (KL-77).
 19. Kevin: rerun the live eval on `feat/planner-retry-cost` to get p95 cost from the run itself, set D8, then review and merge. (D8 set 2026-12-27; the branch is merged and pushed.)
+
+20. Diagnostic tools for one Texify workspace. Texify General has the request and Helply's answers (2026-12-27): portal widget with the identity token (in progress there), `HELPLY_*` variables on Cloud Run (Kevin). Helply side, Kevin: create and activate a tools key, connect the product, approve each tool, enable `diagnosticTools`. This stands in for a separate integration brief.
+21. Kevin: find why the free hours ran out (three services share them); suspend the old `helply-pjww` service once DNS has caught up.
 
 ## Changelog
 
