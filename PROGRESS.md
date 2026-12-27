@@ -457,6 +457,9 @@ This file said "not a git repository" and "28/28", but `git log` showed 9 commit
 
 ## Changelog
 
+### 2026-12-27 (evidence date label, branch `fix/evidence-date-label`)
+- The tool evidence column said "Checked", but `observed_at` is the record's own date (a sender ID showed 14 October). It now says "Record date".
+
 ### 2026-12-27 (tool evidence on screen, balance reply, branch `fix/tool-evidence-view`)
 - **Confirmed live first:** the Texify tools work end to end; "What's my SMS balance?" got a cited answer (T-0006).
 - **Fixed:** the dashboard drew tool results as log lines ("Invalid Date", dashes); they now have their own table. A bare balance question no longer gets "A low balance is the most likely reason", which is kept for reported problems.

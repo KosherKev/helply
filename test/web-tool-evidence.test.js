@@ -12,8 +12,8 @@ test("tool evidence is told apart from log lines and shown as named facts", asyn
   assert.equal(m.kindLabel("sms_message"), "sms message");
 });
 
-test("a missing or unreadable check time shows a dash, never Invalid Date", async () => {
-  const { checkedAt } = await load();
-  for (const bad of [undefined, "", "soon"]) assert.equal(checkedAt(bad), "—");
-  assert.notEqual(checkedAt("2026-12-27T05:00:00Z"), "—");
+test("a missing or unreadable record date shows a dash, never Invalid Date", async () => {
+  const { recordDate } = await load();
+  for (const bad of [undefined, "", "soon"]) assert.equal(recordDate(bad), "—");
+  assert.notEqual(recordDate("2026-12-27T05:00:00Z"), "—");
 });
