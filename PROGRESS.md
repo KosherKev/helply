@@ -457,6 +457,10 @@ This file said "not a git repository" and "28/28", but `git log` showed 9 commit
 
 ## Changelog
 
+### 2026-12-27 (account questions reach the tools, branch `fix/account-questions`)
+- **Found:** first signed-in Texify test, "What's my SMS balance": identity verified, intent `general_question`, knowledge base only, handed over (T-0005). The tools never ran.
+- **Changed:** the understand prompt counts questions about the customer's own current state as `account_issue`. The new test checks the wording only; the model's classification is not verified until a live retry.
+
 ### 2026-12-27 (copy button and public key, branch `fix/copy-public-key`)
 - **Why:** a refused clipboard write did nothing and said nothing; and a PEM pasted into a single-line field lost its line breaks, which broke Texify's tool routes (503) until Kevin re-set it with `\n`.
 - **Built:** `web/src/components/copy.js` (fallback, visible failure) used by every copy button; "Copy as one line" on the Tools screen; `test/web-copy.test.js` (3).
