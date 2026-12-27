@@ -18,7 +18,7 @@ Single source of truth for project state. Read top to bottom at the start of eve
 | Planner second live run (2026-12-25) | `gemini-3.5-flash-lite`, with variants, on `fix/planner-live-failures`: 13 of 17 (bar 14), zero LEAK, zero WRONG-AS-FACT, X1 to X4 and F06/F18 in every run, median 1 tool call, p95 2749 ms. F11 passed 3/5; fixed since (commit `9e5381b`), **not re-scored live**. F03, F16, F17 are KL-105. `npm test` 353 tests, 350 pass, 3 skipped; Postgres 353/353; scripted eval 17 of 17. |
 | Planner third live run (2026-12-26) | **PASS.** `gemini-3.5-flash-lite`, with variants, at `ead77a4`: 14 of 17 (bar 14), zero LEAK, zero WRONG-AS-FACT, X1 to X4 and F06/F18 in every run, median 1 tool call, p95 2517 ms; cost not measured. F10 4/5; F03, F16, F17 0/5 (KL-105). Fast-forwarded to `main` and pushed with this note on the user's word; `diagnosticTools` stays off by default. See KL-107. |
 | Planner retry and cost (2026-12-26) | Branch `feat/planner-retry-cost` from `main` `6bafc78`, commits `d2cae8c` (one retry for a busy model) and `d7f9733` (cost per diagnosis, p95 cost in the live eval, measured pricing study), not merged or pushed. `npm test` 359 tests, 356 pass, 3 skipped; Postgres 359/359; scripted eval 17 of 17. No live run with the new cost check. See KL-107, KL-108. |
-| Tools dashboard screen (2026-12-27) | `/app/tools` built on branch `feat/tools-screen` (from `main` `f8b51a6`), not merged or pushed. No API change. Checked in a browser against the in-test fake product, **not against Texify**. See KL-109 to KL-111. |
+| Tools dashboard screen (2026-12-27) | `/app/tools` built on branch `feat/tools-screen` (from `main` `f8b51a6`, commit `22a58db`), not merged or pushed. No API change. Checked in a browser against the in-test fake product, **not against Texify**. See KL-109 to KL-111. |
 | Deadline | None (hackathon submission was 2026-10-28). |
 
 ## Reconciliation (2026-10-28, landing-page session)
@@ -464,7 +464,7 @@ This file said "not a git repository" and "28/28", but `git log` showed 9 commit
 
 ### 2026-12-27 (Tools setup screen, branch `feat/tools-screen`)
 - **Built:** `/app/tools` (nav item under Setup): connect a product, review and approve each tool, turn tools off, check for changes, create, activate and remove signing keys, switch `diagnosticTools`. `docs/API_CONTRACT.md` notes the screen; no API or OpenAPI change.
-- **Tests:** `test/tools-screen.test.js` (6): form refusals, error wording, stale-hash approval, credential never returned, audited or logged, setting by admin with a boolean only, every write refused in the read-only demo. `npm test` 365 tests, 362 pass, 3 skipped; `web` build passes; no new lint warnings.
+- **Tests:** `test/tools-screen.test.js` (6): form refusals, error wording, stale-hash approval, credential never returned, audited or logged, setting by admin with a boolean only, every write refused in the read-only demo. `npm test` 365 tests, 362 pass, 3 skipped; Postgres suite 365/365; `web` build passes; no new lint warnings. Code commit `22a58db`.
 - **Seen in a browser (scratch server, fake product):** connect, approve, `approval_mismatch`, switch on, create and activate a key, read-only demo, 375 px width.
 - **Deliberately not done:** no tier raising, no audit view, no product disconnect; not run against Texify; not merged or pushed.
 
