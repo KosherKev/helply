@@ -105,7 +105,7 @@ Login adds "Forgot password" (Planned P1). Role gating hides links but the API i
 ## 6. Cross-cutting requirements
 - **States:** skeleton or spinner for first load, quiet refresh for SSE ticks, empty states that say what to do next, error banners with Retry and the request id.
 - **Live updates:** `GET /v1/events` events `ticket.created`, `ticket.needs_human`, `conversation.handoff`, `reply.needs_review`, `message.customer`; add `issue.created` later. Never auto-navigate; toast and badge only.
-- **Security-visible UI:** tokens in memory only; render all server and customer text as text; never show a relay key, API key or secret again after creation; confirm key rotation, disconnect, delete and erase with a sentence saying what stops working.
+- **Security-visible UI:** the session token is kept in the tab's sessionStorage (cleared on sign out, on a 401 and when the tab closes), never in localStorage or a URL; render all server and customer text as text; never show a relay key, API key or secret again after creation; confirm key rotation, disconnect, delete and erase with a sentence saying what stops working.
 - **Accessibility and responsiveness:** keyboard-only use, visible focus, AA contrast, labels on every control, works at 375 px and tablet; tables scroll inside their card.
 - **Voice (brand):** plain verbs, sentence case, say what happened and how to fix it, no apologising. Errors from the API are already worded for humans; show them as is.
 - **Telemetry:** none in v1. Do not add third-party scripts.

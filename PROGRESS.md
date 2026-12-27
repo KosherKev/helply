@@ -445,6 +445,11 @@ This file said "not a git repository" and "28/28", but `git log` showed 9 commit
 
 ## Changelog
 
+### 2026-12-27 (reload no longer signs you out; branch `fix/dashboard-reload-signout`)
+- **Cause:** the dashboard held the session token only in memory, by design. **Decision (Kevin asked for the fix):** keep it in the tab's `sessionStorage`; restored sessions are confirmed with `GET /v1/auth/me`. Trade-off: script injected into the page could read it; it still ends with the tab, on sign out, on a 401, or after 12 h.
+- **Built:** `web/src/app/session-store.js`, `auth.tsx`, `test/web-session.test.js` (2 tests, with negatives); spec line updated.
+- **Verified:** `npm test` 361 tests, 358 pass, 3 skipped; web build passes; on the local mock a reload stays signed in and a bad token signs out.
+
 ### 2026-12-27 (D8 recorded; Render model switched)
 - **Recorded:** D8 in `docs/incoming/TOOLS_PLAN.md`, the planner brief, `.env.example`, eval notes and two comments. `diagnosticTools` stays off for every workspace.
 - **Reported by the ChatFlow planning session, not checked here:** `GEMMA_MODEL=gemini-3.5-flash-lite` and a billed `GEMMA_API_KEY` are set on Render, the service is live on `2b48c2b`, and two Setup-page customer tests passed (one answered, one handed to a person because the knowledge base did not cover it). This answers KL-107's model item.
