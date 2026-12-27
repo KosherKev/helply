@@ -3,7 +3,7 @@ import { useAsync } from '../hooks/useAsync'
 import { Button, Card, Chip, CopyButton, EmptyState, ErrorBanner, PageTitle, Spinner } from '../components/ui'
 import type { SigningKey, ToolProduct, ToolView, Workspace } from '../types'
 import { useAuth } from './auth'
-import { approveBody, connectProblem, missingSteps, replacesProduct, toolError, toolStatus } from './toolsLogic'
+import { approveBody, connectProblem, missingSteps, replacesProduct, toolError, toolStatus, oneLinePem } from './toolsLogic'
 
 const field = 'mt-1 w-full rounded-xl border border-line bg-white px-3 py-2 text-sm'
 type Registry = { products: ToolProduct[]; tools: ToolView[] }
@@ -12,7 +12,10 @@ function PublicKey({ k }: { k: SigningKey }) {
   return (
     <div className="mt-2 flex flex-col items-start gap-2 sm:flex-row">
       <pre className="log-mono w-full min-w-0 overflow-x-auto rounded-xl bg-ice p-2 text-xs sm:flex-1">{k.publicKeyPem.trim()}</pre>
-      <CopyButton text={k.publicKeyPem} label="Copy public key" />
+      <div className="flex flex-col items-start gap-2">
+        <CopyButton text={k.publicKeyPem} label="Copy public key" />
+        <CopyButton text={() => oneLinePem(k.publicKeyPem)} label="Copy as one line" />
+      </div>
     </div>
   )
 }

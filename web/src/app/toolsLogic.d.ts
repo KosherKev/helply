@@ -6,3 +6,4 @@ export function approveBody(tool: ToolView): { enabled: true; approveHash: strin
 export function toolStatus(state: ToolView['state']): { label: string; tone: 'ok' | 'warn' | 'neutral' }
 export function toolError(err: unknown): string
 export function missingSteps(s: { tools: ToolView[]; keys: SigningKey[]; enabled: boolean }): string[]
+export function oneLinePem(pem: string): string

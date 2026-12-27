@@ -45,3 +45,6 @@ export const missingSteps = ({ tools, keys, enabled }) => {
   if (!enabled) out.push('Switch diagnostic tools on for this workspace.')
   return out
 }
+
+// Single-line environment variable fields turn line breaks into spaces, which makes a PEM unreadable.
+export const oneLinePem = (pem) => String(pem).trim().replace(/\r?\n/g, '\\n')

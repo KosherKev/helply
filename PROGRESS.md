@@ -457,6 +457,11 @@ This file said "not a git repository" and "28/28", but `git log` showed 9 commit
 
 ## Changelog
 
+### 2026-12-27 (copy button and public key, branch `fix/copy-public-key`)
+- **Why:** a refused clipboard write did nothing and said nothing; and a PEM pasted into a single-line field lost its line breaks, which broke Texify's tool routes (503) until Kevin re-set it with `\n`.
+- **Built:** `web/src/components/copy.js` (fallback, visible failure) used by every copy button; "Copy as one line" on the Tools screen; `test/web-copy.test.js` (3).
+- **Texify production:** `api.texify.org/helply/v1/tools` now answers 401 to a wrong token. The product id is `texify`.
+
 ### 2026-12-27 (reload no longer signs you out; branch `fix/dashboard-reload-signout`)
 - **Cause:** the dashboard held the session token only in memory, by design. **Decision (Kevin asked for the fix):** keep it in the tab's `sessionStorage`; restored sessions are confirmed with `GET /v1/auth/me`. Trade-off: script injected into the page could read it; it still ends with the tab, on sign out, on a 401, or after 12 h.
 - **Built:** `web/src/app/session-store.js`, `auth.tsx`, `test/web-session.test.js` (2 tests, with negatives); spec line updated.

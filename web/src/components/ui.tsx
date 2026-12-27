@@ -1,6 +1,7 @@
 import { useState, type ButtonHTMLAttributes, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import type { LangCode, TicketStatus, ConversationStatus } from '../types'
+import { copyText } from './copy'
 
 export const cx = (...a: (string | false | null | undefined)[]) => a.filter(Boolean).join(' ')
 
@@ -84,12 +85,13 @@ export function ErrorBanner({ message, onRetry }: { message: string; onRetry?: (
 }
 
 export function CopyButton({ text, label = 'Copy', size = 'sm' }: { text: string | (() => string); label?: string; size?: 'sm' | 'md' }) {
-  const [done, setDone] = useState(false)
+  const [done, setDone] = useState<boolean | null>(null)
   return (
     <Button variant="secondary" size={size} onClick={async () => {
-      try { await navigator.clipboard.writeText(typeof text === 'function' ? text() : text); setDone(true); setTimeout(() => setDone(false), 1500) } catch { setDone(false) }
+      const ok = await copyText(typeof text === 'function' ? text() : text)
+      setDone(ok); setTimeout(() => setDone(null), ok ? 1500 : 4000)
     }}>
-      {done ? '✓ Copied' : label}
+      <span aria-live="polite">{done === null ? label : done ? '✓ Copied' : 'Copy failed: select the text'}</span>
     </Button>
   )
 }
