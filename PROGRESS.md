@@ -8,7 +8,7 @@ Single source of truth for project state. Read top to bottom at the start of eve
 |---|---|
 | Current phase | **Post-submission: building it into a product.** Diagnostic tools: contract v1.0 frozen 2026-12-13 (`docs/TOOL_CONTRACT.md`, `docs/schemas/`), nothing built yet. First audit batch fixed 2026-12-10 (`docs/FEATURES_AUDIT.md` section 8). Storage moved behind an async driver with a Postgres backend 2026-12-11 (branch `claude/postgres-store-c15da9`, not merged). |
 | Blocking issues | Demo lockdown is **live and confirmed** (2026-12-11: saving Business details as the demo owner is refused with the shared-demo message). Open: F-02 (ChatFlow poller), F-12 to F-14, F-17 to F-26. |
-| Next action | **Board (2026-12-27):** (1) finish the Texify side of diagnostic tools (Next step 20); (2) Kevin: find why the Render free hours ran out; suspend the old `helply-pjww` service once DNS has caught up. Open code work: the tools setup screen (in progress in its own session) and `fix/dashboard-reload-signout` (awaiting merge). |
+| Next action | **2026-12-27:** Texify diagnostic tools work live (Next step 20 done). Kevin: (1) decide whether Texify gets its own workspace before real customers (it shares BevinGh with FYP); (2) find why the Render free hours ran out; suspend the old `helply-pjww` service. |
 | Diagnostic tools (agent C, 2026-12-13) | Helply-side executor and registry built in `src/tools/` on branch `feat/tools-executor` (commits `881592b`, `a3ddf99`, `c02ffd3`, `59a3b6b`), not merged. No planner uses it yet; no product serves tools yet. See KL-64 to KL-70. |
 | Repo state | Local `main` (440cb1d) holds the tools contract docs, unpushed; `feat/tools-executor` is rebased onto it, unpushed. Otherwise: `main` pushed at `c1fc99f`; this note is a local commit on top. |
 | Verified running | 2026-12-11 after the push: live `/health` is ok and `durable`, `/v1/config` shows demo mode and sign-up on, Vercel succeeded. The lockdown was then confirmed by a signed-in check on the live demo (read-only error shown). Before that, it was not observable from outside (a console key is set, so anonymous writes return 401 either way). |
@@ -452,10 +452,15 @@ This file said "not a git repository" and "28/28", but `git log` showed 9 commit
 15. Diagnostic tools: ~~build~~ the planner (done 2026-12-19, branch `feat/tools-planner`); score it. Agent F implements the planner against the answerer interface in `test/eval/README.md`; run `HELPLY_EVAL_LIVE=1 node test/eval/cli.js --mode live --answerer <planner> --write`. First, point the harness at agent C's executor over `test/eval/fake-product/http.js` (KL-76). Kevin: replace the Pidgin and Twi variants (KL-72) and set D8 (KL-77).
 19. Kevin: rerun the live eval on `feat/planner-retry-cost` to get p95 cost from the run itself, set D8, then review and merge. (D8 set 2026-12-27; the branch is merged and pushed.)
 
-20. Diagnostic tools for one Texify workspace. Texify General has the request and Helply's answers (2026-12-27): portal widget with the identity token (in progress there), `HELPLY_*` variables on Cloud Run (Kevin). Helply side, Kevin: create and activate a tools key, connect the product, approve each tool, enable `diagnosticTools`. This stands in for a separate integration brief.
+20. ~~Diagnostic tools for one Texify workspace.~~ Done 2026-12-27: connected, 5 tools approved and on, signed-in balance and sender ID questions answered with cited evidence.
 21. Kevin: find why the free hours ran out (three services share them); suspend the old `helply-pjww` service once DNS has caught up.
 
 ## Changelog
+
+### 2026-12-27 (Texify tools verified live)
+- **Seen on the production dashboard:** signed-in balance question answered from a tool with a cited record and no invented reason; sender ID question answered; evidence table shows "Record date". Code at `519f2ac` on `main`.
+- **Fixes on the way:** Cloud Run `HELPLY_PUBKEY_PEM` had lost its line breaks (503); account-state questions were classed as general (`01a1150`).
+- **Open:** Texify and FYP share one workspace, so tools and knowledge are not separated per product. Each answered lookup opens a ticket, and an earlier handoff leaves the thread marked "Needs human" until a person resolves it.
 
 ### 2026-12-27 (evidence date label, branch `fix/evidence-date-label`)
 - The tool evidence column said "Checked", but `observed_at` is the record's own date (a sender ID showed 14 October). It now says "Record date".
