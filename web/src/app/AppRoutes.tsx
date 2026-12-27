@@ -19,6 +19,7 @@ const Connections = lazy(() => import('./Connections'))
 const Developers = lazy(() => import('./Developers'))
 const Team = lazy(() => import('./Team'))
 const Audit = lazy(() => import('./Audit'))
+const Tools = lazy(() => import('./Tools'))
 const Settings = lazy(() => import('./Settings'))
 
 function RequireAuth({ children }: { children: ReactNode }) {
@@ -50,6 +51,7 @@ export default function AppRoutes() {
           <Route path="business/faq" element={<FaqPage />} />
           <Route path="knowledge" element={<Knowledge />} />
           <Route path="connections" element={<Gate min="admin"><Connections /></Gate>} />
+          <Route path="tools" element={<Gate min="admin"><Tools /></Gate>} />
           <Route path="developers" element={<Gate min="admin"><Developers /></Gate>} />
           <Route path="team" element={<Gate min="admin"><Team /></Gate>} />
           <Route path="audit" element={<Gate min="admin"><Audit /></Gate>} />

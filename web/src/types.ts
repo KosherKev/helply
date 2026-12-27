@@ -75,7 +75,7 @@ export interface Conversation {
 }
 export interface ConversationDetail extends Conversation { messages: Message[]; olderCursor: string | null; ticketIds: string[] }
 
-export interface WorkspaceSettings { languages: LangCode[]; escalationThreshold: number; retentionDays: number; holdFlaggedReplies: boolean; brandColor: string; aiLive: boolean }
+export interface WorkspaceSettings { languages: LangCode[]; escalationThreshold: number; retentionDays: number; holdFlaggedReplies: boolean; brandColor: string; aiLive: boolean; diagnosticTools?: boolean }
 export interface Workspace { id: string; name: string; slug: string; publicKey: string; settings: WorkspaceSettings; createdAt: string }
 export interface User { id: string; email: string; name: string | null }
 export interface Session { session: string; expiresAt: string; user: User; role: Role; workspace: Workspace }
@@ -106,3 +106,11 @@ export interface BusinessProfile {
   languages: LangCode[]; tone: 'friendly' | 'formal' | 'concise'; escalation: { email: string | null; phone: string | null; whatsapp: string | null }
 }
 export interface Faq { id: string; question: string; answer: string; language: string; tags: string[]; enabled: boolean; source: string; createdAt: string }
+
+export interface ToolProduct { product: string; baseUrl: string; createdAt: string }
+export interface ToolView {
+  name: string; product: string; family?: string; description?: string; when_not_to_use?: string
+  tier: 'S0' | 'S1' | 'S2'; tags?: string[]; inputSchema?: unknown; limits?: unknown
+  state: 'enabled' | 'disabled' | 'needs_reapproval'; manifestHash: string
+}
+export interface SigningKey { kid: string; publicKeyPem: string; status: 'pending' | 'active' | 'retiring'; createdAt: string | null; retireAt: string | null }

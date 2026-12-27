@@ -18,6 +18,7 @@ const P = {
   close: 'M18 6L6 18M6 6l12 12',
   out: 'M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9',
   play: 'M5 3l14 9-14 9z',
+  wrench: 'M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18l3 3 6.3-6.3a4 4 0 0 0 5.4-5.4l-2.5 2.5-3-3z',
 } as const
 export type IconName = keyof typeof P
 
@@ -44,6 +45,7 @@ export const NAV_GROUPS: NavGroup[] = [
   { label: 'Setup', items: [
     { to: '/app/onboarding', label: 'Go live', icon: 'play', min: 'agent', hint: 'Checklist, test as a customer, switch the AI on' },
     { to: '/app/connections', label: 'Connections', icon: 'link', min: 'admin', hint: 'Log source and customer identity' },
+    { to: '/app/tools', label: 'Tools', icon: 'wrench', min: 'admin', hint: 'Diagnostic tools: connect, approve and switch on' },
     { to: '/app/developers', label: 'Developers', icon: 'code', min: 'admin', hint: 'API keys and webhooks' },
     { to: '/app/team', label: 'Team', icon: 'users', min: 'admin', hint: 'Invite and manage people' },
     { to: '/app/audit', label: 'Audit log', icon: 'shield', min: 'admin', hint: 'Who did what, and when' },

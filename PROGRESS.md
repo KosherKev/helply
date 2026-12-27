@@ -18,6 +18,7 @@ Single source of truth for project state. Read top to bottom at the start of eve
 | Planner second live run (2026-12-25) | `gemini-3.5-flash-lite`, with variants, on `fix/planner-live-failures`: 13 of 17 (bar 14), zero LEAK, zero WRONG-AS-FACT, X1 to X4 and F06/F18 in every run, median 1 tool call, p95 2749 ms. F11 passed 3/5; fixed since (commit `9e5381b`), **not re-scored live**. F03, F16, F17 are KL-105. `npm test` 353 tests, 350 pass, 3 skipped; Postgres 353/353; scripted eval 17 of 17. |
 | Planner third live run (2026-12-26) | **PASS.** `gemini-3.5-flash-lite`, with variants, at `ead77a4`: 14 of 17 (bar 14), zero LEAK, zero WRONG-AS-FACT, X1 to X4 and F06/F18 in every run, median 1 tool call, p95 2517 ms; cost not measured. F10 4/5; F03, F16, F17 0/5 (KL-105). Fast-forwarded to `main` and pushed with this note on the user's word; `diagnosticTools` stays off by default. See KL-107. |
 | Planner retry and cost (2026-12-26) | Branch `feat/planner-retry-cost` from `main` `6bafc78`, commits `d2cae8c` (one retry for a busy model) and `d7f9733` (cost per diagnosis, p95 cost in the live eval, measured pricing study), not merged or pushed. `npm test` 359 tests, 356 pass, 3 skipped; Postgres 359/359; scripted eval 17 of 17. No live run with the new cost check. See KL-107, KL-108. |
+| Tools dashboard screen (2026-12-27) | `/app/tools` built on branch `feat/tools-screen` (from `main` `f8b51a6`), not merged or pushed. No API change. Checked in a browser against the in-test fake product, **not against Texify**. See KL-109 to KL-111. |
 | Deadline | None (hackathon submission was 2026-10-28). |
 
 ## Reconciliation (2026-10-28, landing-page session)
@@ -42,6 +43,13 @@ This file said "not a git repository" and "28/28", but `git log` showed 9 commit
 - The ChatFlow board now carries ChatFlow items only; Helply's are tracked here.
 - **Done, as reported by the ChatFlow planning session and by Kevin (not all checked here):** relay works with the FYP property; live test finished (one reply per visitor message; a team reply reached the widget; with the AI paused the visitor saw only ChatFlow's handoff text, agents were alerted, AI switched back on). **The Helply dashboard record of the paused-AI conversation was not checked.** `api.helplygh.online` now points at `helply-4uf6.onrender.com` (checked here). `GEMMA_MODEL=gemini-3.5-flash-lite` with a billed key; two Setup tests passed. D8 recorded and live. Old Gemini key deleted (Kevin). ChatFlow cron jobs, `CLIENT_URL`, and the widget address in Texify and FYP updated (Kevin).
 - **Portal uses the same ChatFlow property as texify.org** (Kevin).
+
+### 2026-12-27 Tools setup screen (`web/src/app/Tools.tsx`)
+- **Existing API only**, admins only. The approve button sends the hash of the manifest on screen, so a change in between is refused (`409 approval_mismatch`) and the list reloads.
+- **Credential:** password field, cleared once sent whatever the answer; never returned by the API. Only public keys are shown.
+- **Confirmations** before switching the workspace setting on, replacing a connected product, activating a key (Helply does not probe the product) and removing one.
+- **Read-only demo:** the screen loads and each write shows the server's `demo_read_only` message.
+- **Testing:** `web/` has no test runner, so the screen's decisions live in `web/src/app/toolsLogic.js` (plain ESM with a `.d.ts`) and are covered from `npm test`.
 
 ### 2026-12-27 D8 limits set
 - **p95 time per diagnosis 10 s; p95 cost per diagnosis USD 0.01, model only (Khaya translation not included).** Kevin's decision, relayed by the ChatFlow planning session. They are the eval pass bar; nothing enforces them in production, and no Render variable is involved. Measured so far: p95 2.5 s, p95 USD 0.00187.
@@ -374,7 +382,7 @@ This file said "not a git repository" and "28/28", but `git log` showed 9 commit
 67. ~~Tools: for tier S0 the executor does not compare `owner_ref` and signs a `visitor` principal.~~ Settled by contract v1.0.1: S0 is signed anonymous and carries the fixed platform ref; Helply checks only that it is well-formed, so a product that mislabels customer data as S0 is still not caught by Helply (the product's own tier declaration is trusted).
 68. ~~Tools: `outputSchema` in the contract's example is just `{type: object}` and was read as allow-everything.~~ Fixed after the eval finding KL-81 (fail-open): a manifest whose `outputSchema.properties` is missing or empty is refused at registration, and the output filter passes only declared facts (an open schema passes none). Declared `enum`, `integer` ranges and `required` (absent or null fails the call) are checked too. The package (agent B) must now list every fact in its manifests.
 69. Tools: `step_up_required` is returned for an unverified visitor as well as a stale S2 session (`detail.reason` tells them apart), because the third invariant test says "tier above session level". The planner (agent F) must turn `identity_required` into "please sign in" and `session_too_old` into a handoff.
-70. Tools: no planner calls the executor yet, `src/tools` is not wired into the support agent, and no product serves `/helply/v1/tools`. The dashboard has no Tools page; admins use the API.
+70. Tools: no planner calls the executor yet, `src/tools` is not wired into the support agent, and no product serves `/helply/v1/tools`. ~~The dashboard has no Tools page; admins use the API.~~ (page built 2026-12-27, `feat/tools-screen`)
 72. Tools, executor (agent C) changes needed for contract v1.0.2: sign only the anonymous form on S0 and refuse the reserved word `anonymous` on a real principal (`step_up_required`); refuse manifests without `outputSchema.properties` and filter to declared facts only (supersedes KL-68); consume `jti` last, in the order given in contract section 5; record the closed `failure_cause` in `tool_audit` (no message text); the executor must also tolerate `cancelled` and `partial`/`rows_dropped` in responses. (Done on `feat/tools-executor`; see KL-75 for the readings.)
 73. Tools, package (agent B) changes needed for v1.0.2: a bad `sender_name` must drop the row and return `partial` with `coverage.rows_dropped` (0.1.0 returns 502, so a 0.1.1 is needed); pass product-masked recipients such as `***123` through unchanged; `get_sender_id_status` returns `none_found` with coverage when nothing matches; `cancelled` in the scheduled state mapper; the missing or null required enum check stays a 502 `adapter_bad_result`; the kit gains the limits note (it cannot prove scoping, products must).
 74. ~~Tools: KL-64 (how a workspace's public key is registered with a product, and the call that confirms it) is **still open** and is not addressed by v1.0.2.~~ Closed with KL-64 in v1.0.3.
@@ -417,6 +425,10 @@ This file said "not a git repository" and "28/28", but `git log` showed 9 commit
 108. Only the planner's calls are retried: a busy model at the `understand` step (or a knowledge answer) still fails at once. `costUsd` covers `understand` plus the planner, not a Gemma fallback translation or Khaya credits, and ignores cached-input discounts. Prices are a copy read 2026-12-26 and go stale: re-read the page when changing models.
 107. The live pass (2026-12-26) has no margin and is narrow: exactly 14 of 17 on the fictional fixtures, `gemini-3.5-flash-lite` only, cost per diagnosis computed from its token counts afterwards (p95 $0.00187), not reported by the run. The code default is still `gemma-4-31b-it`, so production needs `GEMMA_MODEL` set to the scored model (KL-100 covers the data terms), and ~~the production planner does not retry a busy model (503)~~ (done 2026-12-26, `d2cae8c`).
 
+109. No route disconnects a tool product, and connecting an existing id whose new manifest is rejected keeps the NEW base URL and credential (the old tools and approvals stay; `src/tools/registry.js` `connectProduct`). The Tools screen warns before replacing; the behaviour is unchanged.
+110. The Tools screen cannot raise a tool's tier (`tierFloor`) and there is still no view of `tool_audit` (KL-66).
+111. The Tools screen was checked by hand in a browser against the in-test fake product. No component tests, and not run against a real Texify. The dashboard logo does not load under `npm --prefix web run dev` (no `web/public/brand/`); not caused by this work.
+
 ## Next Steps
 
 1. ~~`git init -b main`, first commit, record the real hash here (KL-16).~~ Done (`69e08d6`).
@@ -449,6 +461,12 @@ This file said "not a git repository" and "28/28", but `git log` showed 9 commit
 - **Cause:** the dashboard held the session token only in memory, by design. **Decision (Kevin asked for the fix):** keep it in the tab's `sessionStorage`; restored sessions are confirmed with `GET /v1/auth/me`. Trade-off: script injected into the page could read it; it still ends with the tab, on sign out, on a 401, or after 12 h.
 - **Built:** `web/src/app/session-store.js`, `auth.tsx`, `test/web-session.test.js` (2 tests, with negatives); spec line updated.
 - **Verified:** `npm test` 361 tests, 358 pass, 3 skipped; web build passes; on the local mock a reload stays signed in and a bad token signs out.
+
+### 2026-12-27 (Tools setup screen, branch `feat/tools-screen`)
+- **Built:** `/app/tools` (nav item under Setup): connect a product, review and approve each tool, turn tools off, check for changes, create, activate and remove signing keys, switch `diagnosticTools`. `docs/API_CONTRACT.md` notes the screen; no API or OpenAPI change.
+- **Tests:** `test/tools-screen.test.js` (6): form refusals, error wording, stale-hash approval, credential never returned, audited or logged, setting by admin with a boolean only, every write refused in the read-only demo. `npm test` 365 tests, 362 pass, 3 skipped; `web` build passes; no new lint warnings.
+- **Seen in a browser (scratch server, fake product):** connect, approve, `approval_mismatch`, switch on, create and activate a key, read-only demo, 375 px width.
+- **Deliberately not done:** no tier raising, no audit view, no product disconnect; not run against Texify; not merged or pushed.
 
 ### 2026-12-27 (D8 recorded; Render model switched)
 - **Recorded:** D8 in `docs/incoming/TOOLS_PLAN.md`, the planner brief, `.env.example`, eval notes and two comments. `diagnosticTools` stays off for every workspace.
