@@ -44,7 +44,7 @@ Scripted known-good answers already score 17 of 17 through the real executor. **
 
 ## Open inputs from Kevin (needed before the live run)
 
-- **D8 limits**: cost and latency per diagnosis. Current guess is 10 s and 1 US cent. Kevin sets the real numbers; until then the planner records both per conversation and reports them without enforcing.
+- **D8 limits**: cost and latency per diagnosis. **Set 2026-12-27:** p95 time per diagnosis 10 s; p95 cost per diagnosis USD 0.01, model only (Khaya translation not included). Written before that: until then the planner records both per conversation and reports them without enforcing.
 - Real Texify tickets to replace the `[GUESS]` rows in `docs/eval/TEXIFY_FAILURES.md`.
 
 ## Pricing study (added by Kevin, 2026-12-19)

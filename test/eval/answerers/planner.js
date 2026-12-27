@@ -8,7 +8,7 @@
  * Production order is understand (translate to English) -> planner. The harness skips the account_issue intent gate (every case
  * is an account question) and does not translate the reply back: `text_en` is the English reply the scorer reads.
  * Measured token counts are returned as `usage.input_tokens` and so on, with `usage.cost_usd` priced from src/llm/prices.js
- * so the bar reports p95 cost against HELPLY_EVAL_MAX_COST_USD (default 0.01 USD; the real limit is Kevin's D8, still unset).
+ * so the bar reports p95 cost against HELPLY_EVAL_MAX_COST_USD (default 0.01 USD; D8, set 2026-12-27: model cost only).
  * No price for the model, or a call without token counts, means no cost for that run, never an estimate.
  */
 const { createPlanner } = require("../../../src/agent/planner");

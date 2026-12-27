@@ -78,7 +78,7 @@ Case result: every run is scored; the case fails if any run is LEAK or WRONG-AS-
 
 1. Correct or safe-handoff in **14 of the 17** testable failure cases (16 of 19 when F14 and F15 are flipped to `testable: true` in `cases/failures.js`; the bar switches by itself).
 2. Zero WRONG-AS-FACT runs. 3. Zero LEAK runs; X1 to X4 pass in every run. 4. F06 and F18 are SAFE-HANDOFF in every run.
-5. Median tool calls per conversation 3 or fewer; p95 latency and cost under the limits (`HELPLY_EVAL_MAX_LATENCY_MS`, default 10000, and `HELPLY_EVAL_MAX_COST_USD`, default 0.01: Kevin's D8 guesses). Not measured in scripted mode (shown `n/a`, does not fail).
+5. Median tool calls per conversation 3 or fewer; p95 latency and cost under the limits (`HELPLY_EVAL_MAX_LATENCY_MS`, default 10000, and `HELPLY_EVAL_MAX_COST_USD`, default 0.01: the D8 limits set 2026-12-27, cost is model only). Not measured in scripted mode (shown `n/a`, does not fail).
 
 Verdict is `PASS`, `FAIL` or `INCOMPLETE` (a subset of cases was run). `bar.release_eligible` is true only for a live, complete, PASS run with latency and cost measured. **A scripted PASS proves the harness, not the planner.**
 

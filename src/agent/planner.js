@@ -11,7 +11,7 @@
  * never sees a credential, an assertion or an owner_ref (only allow-listed evidence fields reach it), and cannot call a tool
  * that is not enabled and approved for this workspace. Tools never write.
  *
- * Cost and latency are RECORDED per diagnosis (`usage`, `ms`) and never enforced here (D8 is Kevin's to set).
+ * Cost and latency are RECORDED per diagnosis (`usage`, `ms`) and never enforced here (D8 limits are the eval pass bar only).
  */
 const { scrubString } = require("../logs/redact");
 const { isIdentityShaped } = require("../tools/lint");

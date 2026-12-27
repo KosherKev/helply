@@ -38,6 +38,9 @@ This file said "not a git repository" and "28/28", but `git log` showed 9 commit
 
 ## Decisions log
 
+### 2026-12-27 D8 limits set
+- **p95 time per diagnosis 10 s; p95 cost per diagnosis USD 0.01, model only (Khaya translation not included).** Kevin's decision, relayed by the ChatFlow planning session. They are the eval pass bar; nothing enforces them in production, and no Render variable is involved. Measured so far: p95 2.5 s, p95 USD 0.00187.
+
 ### 2026-12-26 Busy model: one retry, only when it is cheap to wait; cost is measured or unknown
 - **Retry:** only HTTP 500/502/503/504 answered within 10 s, once, after 1 s. A 429 (rate limit or quota) and a timeout are not retried: waiting would only delay a hand-off the customer is going to get anyway.
 - **Cost:** priced from measured tokens and a dated price table in code (`src/llm/prices.js`). An unpriced model (Gemma has no paid tier) or a missing count gives no cost, never zero or an estimate. Nothing is enforced; D8 stays Kevin's.
@@ -400,7 +403,7 @@ This file said "not a git repository" and "28/28", but `git log` showed 9 commit
 99. Planner not scored live (2026-12-19): no model key was in the environment, so the pass bar (14 of 17, zero LEAK, zero WRONG-AS-FACT, X1 to X4 3 of 3, Pidgin and Twi variants) is **unverified for a real model**. The scripted-model run only proves the plumbing. Kevin runs `HELPLY_EVAL_LIVE=1 GEMMA_API_KEY=... node test/eval/cli.js --mode live --gateway real --answerer ./answerers/planner.js --variants --write`, then the token estimates in `docs/PRICING_STUDY.md` are replaced.
 100. Data protection (contract section 12 item 2): Gemma 4 has no paid tier on the Gemini API and its free tier is "used to improve our products" (pricing page, read 2026-12-19). The planner sends redacted tool evidence to whatever `GEMMA_MODEL` is. Decide on a paid model before real customers; the terms page, not the pricing page, is the authority.
 101. Planner limits: a "direct" reply (no lookup ran, the model asks for detail or hands off) is uncited by construction and only guarded by the prompt; the S3 keyword gate is English regexes on the understood text (a false hit hands off, which is safe; a miss relies on the model and the executor's tiers); the tool list (~1,100 tokens) is re-sent every round; the harness skips the intent gate and the translate-out step.
-102. D8 is recorded, not enforced, but the eval runner still applies its latency guess (p95 10 s) in live mode and would show the bar as FAIL on it; the planner answerer withholds `cost_usd` so the cost guess is not applied. Kevin sets the real numbers.
+102. ~~D8 limits unset~~ **set 2026-12-27** (10 s, USD 0.01 model only); still not enforced in production. Before that: D8 is recorded, not enforced, but the eval runner still applies its latency guess (p95 10 s) in live mode and would show the bar as FAIL on it; the planner answerer withholds `cost_usd` so the cost guess is not applied. Kevin sets the real numbers.
 103. `docs/PRICING_STUDY.md` token counts are estimates (characters divided by 4, from scripted runs), thinking tokens and the Khaya credits per message are guesses, hosting and channel fees were not researched, and the repo's Khaya base URL may be the legacy host (run `npm run check:khaya`).
 104. ~~Planner fixes of 2026-12-25 are unverified against a real model~~: run live 2026-12-25 (13 of 17, p95 2749 ms). The F11 widening and queued-message wording were then run live 2026-12-26 (14 of 17, PASS).
 105. Eval cases a general planner cannot pass, left unchanged for Kevin or agent D: F03 and F17 expect the product's own message id (`m_f03_1`, `m_f17_1`), which never reaches the model because Helply mints evidence ids (contract section 8 rule 12), so both will fail; F17 also expects "only once per message", and F16 an idempotency-key explanation, neither of which is in any tool result (that needs product knowledge); F12L's "not sent" pattern does not match "not yet sent", the contract's own wording.
@@ -430,9 +433,13 @@ This file said "not a git repository" and "28/28", but `git log` showed 9 commit
 18. ~~Rerun the live eval on `fix/planner-live-failures` (KL-104)~~ done 2026-12-25: 13 of 17. ~~Rerun once more for the F11 fix~~ done 2026-12-26: 14 of 17, PASS. Then decide on the cases in KL-105, and before switching a workspace on: set the model, add one retry on a busy model, measure cost (KL-107).
 17. Tool planner: Kevin runs the live score (KL-99), sets D8, decides the paid model (KL-100), reviews and merges `feat/tools-planner`; then switch `diagnosticTools` on for one Texify workspace.
 15. Diagnostic tools: ~~build~~ the planner (done 2026-12-19, branch `feat/tools-planner`); score it. Agent F implements the planner against the answerer interface in `test/eval/README.md`; run `HELPLY_EVAL_LIVE=1 node test/eval/cli.js --mode live --answerer <planner> --write`. First, point the harness at agent C's executor over `test/eval/fake-product/http.js` (KL-76). Kevin: replace the Pidgin and Twi variants (KL-72) and set D8 (KL-77).
-19. Kevin: rerun the live eval on `feat/planner-retry-cost` to get p95 cost from the run itself, set D8, then review and merge.
+19. Kevin: rerun the live eval on `feat/planner-retry-cost` to get p95 cost from the run itself, set D8, then review and merge. (D8 set 2026-12-27; the branch is merged and pushed.)
 
 ## Changelog
+
+### 2026-12-27 (D8 recorded; Render model switched)
+- **Recorded:** D8 in `docs/incoming/TOOLS_PLAN.md`, the planner brief, `.env.example`, eval notes and two comments. `diagnosticTools` stays off for every workspace.
+- **Reported by the ChatFlow planning session, not checked here:** `GEMMA_MODEL=gemini-3.5-flash-lite` and a billed `GEMMA_API_KEY` are set on Render, the service is live on `2b48c2b`, and two Setup-page customer tests passed (one answered, one handed to a person because the knowledge base did not cover it). This answers KL-107's model item.
 
 ### 2026-12-26 (website forwards to the API domain)
 - **Why:** the API moved to another Render account (free hours ran out). `helply-pjww.onrender.com` answers 503 suspended, and the site forwarded `/v1` and `/health` there.

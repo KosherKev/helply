@@ -19,7 +19,7 @@ Supersedes the build order in `tool-contract-spec.md` section 12. Read together 
 | D5 | Texify repo | `~/Documents/GitHub/Texify` (existing session "Texify General") |
 | D6 | Payments | Payment **state** is an S1 tool for products where it is stored (Turbo, Pharma, Academicx, Conduit). Disputes and "I paid but no credits" stay human-only in Texify for January (F18 unchanged). Refund status is S2 |
 | D7 | Package name | `@bevingh/helply-tools` |
-| D8 | Cost and latency limits | Kevin to set. Suggested 10 s and 1 US cent per diagnosis (a guess) |
+| D8 | Cost and latency limits | **Set 2026-12-27:** p95 time per diagnosis 10 s; p95 cost per diagnosis USD 0.01, model only (Khaya translation not included) |
 
 ## Contract v1.0 changes to fold in (agent A)
 1. Tools ship as the package; products provide adapters (spec sections 2, 11).
