@@ -24,6 +24,9 @@ const messageLimit = (n, d = 200) => Math.min(201, Math.max(1, Number.parseInt(n
 
 const tokenize = (s) => (String(s).toLowerCase().match(/[a-z0-9ɛɔ]+/g) || []).filter((w) => w.length > 2);
 
+/** English words that say nothing about the subject. Retrieval ignores them in a question, unless it has no other words. */
+const COMMON_WORDS = new Set("the and for are but not you your our their his her its was were been being has have had does did can could will would shall should may might must how what when where which who whom why this that these those there here them they she him with from into onto out about over than then some someone something any all one get got please just also very still general".split(" "));
+
 const chunkText = (text, max = 800) => {
   const paras = String(text).split(/\n{2,}/).map((p) => p.trim()).filter(Boolean);
   const chunks = [];
@@ -411,10 +414,12 @@ const createRepo = (driver) => {
   };
   const retrieve = async (ws, query, k = 3) => {
     need(ws);
-    const qs = new Set(tokenize(query));
+    const words = tokenize(query);
+    const subject = words.filter((w) => !COMMON_WORDS.has(w));
+    const qs = new Set(subject.length ? subject : words);
     if (!qs.size) return [];
     const rows = (await q("SELECT d.title AS title, d.source_kind AS kind, c.text AS text FROM knowledge_chunks c JOIN knowledge_docs d ON d.id = c.doc_id AND d.workspace_id = c.workspace_id WHERE c.workspace_id = ?").all(ws))
-      .map((r) => ({ title: r.kind ? `${SYNCED_LABEL[r.kind]}: ${r.title}` : r.title, text: r.text, boost: 1 }));
+      .map((r) => ({ title: r.kind ? `${SYNCED_LABEL[r.kind]}: ${r.title}` : r.title, text: r.text, boost: 1, doc: true }));
     // FAQ entries are company-approved answers: they rank above documents. Business details are only offered when the question matches them.
     for (const f of (await q("SELECT question, answer FROM faqs WHERE workspace_id = ? AND enabled = 1").all(ws))) rows.push({ title: "FAQ", text: `Q: ${f.question}\nA: ${f.answer}`, boost: 1.5 });
     const p = (await getBusinessProfile(ws));
@@ -425,9 +430,15 @@ const createRepo = (driver) => {
       const words = new Set(tokenize(r.text));
       let hits = 0;
       for (const w of qs) if (words.has(w)) hits += 1;
-      if (hits) scored.push({ title: r.title, text: r.text, score: (r.boost * hits) / Math.sqrt(words.size + 1) });
+      if (hits) scored.push({ title: r.title, text: r.text, score: (r.boost * hits) / Math.sqrt(words.size + 1), hits, doc: Boolean(r.doc) });
     }
-    return scored.sort((a, b) => b.score - a.score).slice(0, k);
+    scored.sort((a, b) => b.score - a.score);
+    const top = scored.slice(0, k);
+    // Long passages score low for their length, so short entries can fill every place. A document passage that matches more of the
+    // question than anything chosen takes the last place.
+    const best = scored.filter((r) => r.doc).sort((a, b) => b.hits - a.hits || b.score - a.score)[0];
+    if (best && top.length && top.every((r) => r.hits < best.hits)) top[top.length - 1] = best;
+    return top.map(({ title, text, score }) => ({ title, text, score }));
   };
 
   // ── synced sources (ChatFlow content sync): always scoped by workspace AND channel ──

@@ -450,7 +450,7 @@ This file said "not a git repository" and "28/28", but `git log` showed 9 commit
 117. Helply has no dashboard screen for its own indexed websites, so the double-index warning cannot link to one. Deleting a synced item was not clicked through in a browser.
 118. The crawler's HTML patterns (`htmlToText`, `linksOf` in `src/knowledge-crawler.js`) are also quadratic on malformed markup: 2.5 s for 40,000 `<` characters, 5 s for 100,000 characters of unclosed `<a ` links. A hostile or broken 512 KB page could block the server for minutes (estimate, not timed at that size). Found 2027-01-02, not fixed.
 119. Website indexing does not work for sites that build their pages with JavaScript: `https://www.texify.org/` serves 65 characters of text and no links, so only its title is indexed. It also refuses any redirect, so `texify.org` must be entered as `www.texify.org`. Found 2027-01-02 trying the new form; neither is fixed.
-120. Short FAQ entries can push the right document out of the three passages the model sees: common words ("how", "who") count as matches and FAQs are boosted. Reproduced 2027-01-02 with Texify's synced file: a STOP/START question was handed to a person although the file answers it (the right passage ranked 5th). Not fixed.
+120. ~~Short FAQ entries can push the right document out of the three passages the model sees: common words ("how", "who") count as matches and FAQs are boosted. Reproduced 2027-01-02 with Texify's synced file: a STOP/START question was handed to a person although the file answers it (the right passage ranked 5th).~~ Fixed 2027-01-02 on `fix/retrieval-ranking`. Ranking is still word overlap: a paraphrase that shares no words with the document will still miss.
 
 ## Next Steps
 
@@ -481,6 +481,10 @@ This file said "not a git repository" and "28/28", but `git log` showed 9 commit
 23. After `fix/crawler-truncation-slow-masks` is merged and deployed: re-index each indexed website; fix KL-118.
 
 ## Changelog
+
+### 2027-01-02 (documents no longer crowded out by FAQs, branch `fix/retrieval-ranking`)
+- Common English words in a question are ignored (unless it has no others), and a document passage matching more of the question than anything chosen takes the third place.
+- **Verified:** the two new tests failed before the fix; `npm test` 408 tests, 405 pass, 3 skipped. Postgres suite not run (no SQL changed). Not tried live; not merged or pushed.
 
 ### 2027-01-02 (first live ChatFlow content sync, Texify workspace)
 - One page and one file arrived and show under Knowledge, labelled ChatFlow. The page is 1 chunk; its text was not inspected.
