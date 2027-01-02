@@ -449,6 +449,7 @@ This file said "not a git repository" and "28/28", but `git log` showed 9 commit
 116. Content sync's one-write-at-a-time lock is per process; with more than one Helply instance, concurrent PUTs could pass a limit by a few.
 117. Helply has no dashboard screen for its own indexed websites, so the double-index warning cannot link to one. Deleting a synced item was not clicked through in a browser.
 118. The crawler's HTML patterns (`htmlToText`, `linksOf` in `src/knowledge-crawler.js`) are also quadratic on malformed markup: 2.5 s for 40,000 `<` characters, 5 s for 100,000 characters of unclosed `<a ` links. A hostile or broken 512 KB page could block the server for minutes (estimate, not timed at that size). Found 2027-01-02, not fixed.
+119. Website indexing does not work for sites that build their pages with JavaScript: `https://www.texify.org/` serves 65 characters of text and no links, so only its title is indexed. It also refuses any redirect, so `texify.org` must be entered as `www.texify.org`. Found 2027-01-02 trying the new form; neither is fixed.
 
 ## Next Steps
 
@@ -479,6 +480,11 @@ This file said "not a git repository" and "28/28", but `git log` showed 9 commit
 23. After `fix/crawler-truncation-slow-masks` is merged and deployed: re-index each indexed website; fix KL-118.
 
 ## Changelog
+
+### 2027-01-02 (add a website from the Knowledge screen, branch `feat/knowledge-add-website`)
+- **Built:** a Websites card on the Knowledge screen: add, see status, read again, remove (`web/src/app/Websites.tsx`). No API change. A redirect failure is explained in plain words.
+- **Verified:** `npm test` passes (406 tests, 403 pass, 3 skipped, before the redirect message; its test file re-run after, 5 of 5); web build passes; tried against a local server with texify.org (KL-119). Remove and Read again were not clicked.
+- **Not done:** not merged or pushed. `RELAY_KNOWLEDGE_SYNC=true` set on Render by Kevin, not verified from outside.
 
 ### 2027-01-02 (merge of the crawler fix and content sync)
 - Merged into `main` (`b87b458`) and pushed 2027-01-02 on Kevin's approval. Merged tree: `npm test` 404 tests, 401 pass, 3 skipped; Postgres 404 of 404; web build passes. `scrubDocument` keeps removing unbroken runs over 500 characters: no longer needed for speed, left as built and tested.

@@ -28,3 +28,21 @@ export function doubleIndexed(docs, sites) {
   const synced = new Set(docs.map((d) => (d.source?.kind === 'page' ? host(d.source.url) : null)).filter(Boolean))
   return [...new Set(sites.map((s) => host(s.url)).filter((h) => h && synced.has(h)))]
 }
+
+/** What was typed, as a web address: "example.com" becomes "https://example.com". Null when it is not one. The server decides what is allowed. */
+export function siteUrl(input) {
+  const typed = String(input).trim()
+  if (!typed || /\s/.test(typed)) return null
+  const url = webUrl(/^[a-z][a-z0-9+.-]*:\/\//i.test(typed) ? typed : `https://${typed}`)
+  return url && url.hostname.includes('.') ? url.href : null
+}
+
+export const indexing = (site) => site.status === 'queued' || site.status === 'crawling'
+
+/** One line saying where a website's indexing stands. */
+export function siteStatus(site) {
+  if (indexing(site)) return 'Reading the site…'
+  if (site.status === 'failed' && site.error?.includes('EREDIRECT')) return 'This address redirects. Remove it and add the address it ends up at (often the one starting www).'
+  if (site.status === 'failed') return site.error || 'Could not read the site'
+  return site.error || `${site.pages} page${site.pages === 1 ? '' : 's'} indexed`
+}

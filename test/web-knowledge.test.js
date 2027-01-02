@@ -25,3 +25,20 @@ test("the double-index warning names only hosts that are both crawled and synced
   assert.deepEqual(doubleIndexed([page], []), []);
   assert.deepEqual(doubleIndexed([{ title: "Returns" }, { source: { kind: "document", url: null } }], [{ url: "https://shop.example/" }]), []);
 });
+
+test("a typed website address gets https and anything that is not a web address is refused", async () => {
+  const { siteUrl } = await load();
+  assert.equal(siteUrl(" shop.example "), "https://shop.example/");
+  assert.equal(siteUrl("https://www.shop.example/help"), "https://www.shop.example/help");
+  for (const bad of ["", "shop", "two words.example", "ftp://shop.example", "javascript://shop.example"]) assert.equal(siteUrl(bad), null, bad);
+});
+
+test("each website says whether it is being read, was read, or failed", async () => {
+  const { siteStatus, indexing } = await load();
+  assert.equal(siteStatus({ status: "crawling", pages: 0 }), "Reading the site…");
+  assert.equal(indexing({ status: "queued" }), true);
+  assert.equal(siteStatus({ status: "ready", pages: 1, error: null }), "1 page indexed");
+  assert.equal(siteStatus({ status: "ready", pages: 0, error: "No readable pages were found" }), "No readable pages were found");
+  assert.equal(siteStatus({ status: "failed", error: "That address is not allowed" }), "That address is not allowed");
+  assert.match(siteStatus({ status: "failed", error: "Could not read the site (EREDIRECT)" }), /redirects/);
+});

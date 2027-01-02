@@ -88,7 +88,7 @@ export interface AuditEvent { id: string; actorType: string; actorId: string | n
 export interface KnowledgeDoc { id: string; title: string; chunks: number; createdAt: string; updatedAt?: string; text?: string; source?: KnowledgeSource }
 /** Set on a document ChatFlow synced: read-only here. */
 export interface KnowledgeSource { channelId: string; channelLabel: string | null; externalSourceId: string; kind: 'page' | 'document'; url: string | null }
-export interface KnowledgeSite { id: string; url: string }
+export interface KnowledgeSite { id: string; url: string; status: 'queued' | 'crawling' | 'ready' | 'failed'; pages: number; lastIndexedAt: string | null; error: string | null }
 export interface LogSource { source: 'workspace' | 'environment' | null; baseUrl: string | null; service: string | null; userIdField: string; apiKeyMasked: string | null }
 export interface LogSourceTest { ok: boolean; sampleCount: number; issues: { code: string; message: string }[] }
 export interface AnalyticsSummary {

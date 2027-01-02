@@ -1,4 +1,5 @@
 import { useRef, useState, type DragEvent } from 'react'
+import Websites from './Websites'
 import { explain } from '../api'
 import { useAsync } from '../hooks/useAsync'
 import { Button, Card, Chip, EmptyState, ErrorBanner, PageTitle, Spinner, relTime } from '../components/ui'
@@ -52,7 +53,7 @@ export default function Knowledge() {
       {docs.error && <ErrorBanner message={docs.error} onRetry={() => void docs.reload()} />}
       {docs.loading && !docs.data && <Spinner />}
       {docs.data && docs.data.documents.length === 0 && <EmptyState title="No documents yet">{admin ? 'Add your delivery, returns or payments policies below.' : 'Ask an admin to add documents.'}</EmptyState>}
-      {twice.length > 0 && <p role="status" className="mb-4 max-w-2xl text-sm text-danger">⚠ {twice.join(', ')} is indexed here and also sent by ChatFlow, so the assistant may read the same text twice. Keep one: switch sync off in ChatFlow, or remove Helply’s own index of that website.</p>}
+      {twice.length > 0 && <p role="status" className="mb-4 max-w-2xl text-sm text-danger">⚠ {twice.join(', ')} is indexed here and also sent by ChatFlow, so the assistant may read the same text twice. Keep one: switch sync off in ChatFlow, or remove that website under Websites below.</p>}
       {synced && <p className="mb-4 max-w-2xl text-sm text-muted">Items marked ChatFlow are read-only here. Change them on your website or in ChatFlow. If you delete one, the next sync adds it again.</p>}
       {docs.data && docs.data.documents.length > 0 && (
         <Card className="overflow-hidden"><ul className="divide-y divide-line">{docs.data.documents.map((d) => {
@@ -70,6 +71,7 @@ export default function Knowledge() {
           )
         })}</ul></Card>
       )}
+      <Websites sites={sites} admin={admin} onIndexed={() => void docs.reload(true)} />
       {admin && (
         <Card className="mt-5 p-4">
           <h2 className="text-lg">Add a document</h2>
