@@ -5453,6 +5453,247 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Error"
+  /v1/relay/knowledge/sources/{externalSourceId}:
+    put:
+      tags:
+        - Relay
+      summary: Create or replace one synced ChatFlow page or document
+      operationId: put_v1_relay_knowledge_sources__externalSourceId
+      parameters:
+        - name: externalSourceId
+          in: path
+          required: true
+          schema:
+            type: string
+      security:
+        - relayAuth: []
+      x-min-role: relay
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                kind:
+                  type: string
+                  enum:
+                    - page
+                    - document
+                title:
+                  type: string
+                url:
+                  type: string
+                text:
+                  type: string
+              required:
+                - title
+                - text
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RelaySourceResult"
+        "401":
+          description: No or invalid credential
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: Role or scope not allowed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+    delete:
+      tags:
+        - Relay
+      summary: Remove one synced source (also 204 when already gone)
+      operationId: delete_v1_relay_knowledge_sources__externalSourceId
+      parameters:
+        - name: externalSourceId
+          in: path
+          required: true
+          schema:
+            type: string
+      security:
+        - relayAuth: []
+      x-min-role: relay
+      responses:
+        "204":
+          description: No content
+        "401":
+          description: No or invalid credential
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: Role or scope not allowed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /v1/relay/knowledge/sources:
+    get:
+      tags:
+        - Relay
+      summary: This channel's synced sources, limits and usage
+      operationId: get_v1_relay_knowledge_sources
+      security:
+        - relayAuth: []
+      x-min-role: relay
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RelaySourceList"
+        "401":
+          description: No or invalid credential
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: Role or scope not allowed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+    delete:
+      tags:
+        - Relay
+      summary: Remove this channel's synced sources, all or one kind
+      operationId: delete_v1_relay_knowledge_sources
+      parameters:
+        - name: kind
+          in: query
+          required: false
+          schema:
+            type: string
+      security:
+        - relayAuth: []
+      x-min-role: relay
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  removed:
+                    type: integer
+                required:
+                  - removed
+        "401":
+          description: No or invalid credential
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: Role or scope not allowed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /v1/relay/knowledge/sync-complete:
+    post:
+      tags:
+        - Relay
+      summary: Remove this channel's synced sources of one kind that are not listed in keep
+      operationId: post_v1_relay_knowledge_sync_complete
+      security:
+        - relayAuth: []
+      x-min-role: relay
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                kind:
+                  type: string
+                  enum:
+                    - page
+                    - document
+                keep:
+                  type: array
+                  items:
+                    type: string
+              required:
+                - kind
+                - keep
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  kind:
+                    type: string
+                    enum:
+                      - page
+                      - document
+                  removed:
+                    type: integer
+                  kept:
+                    type: integer
+                required:
+                  - kind
+                  - removed
+                  - kept
+        "401":
+          description: No or invalid credential
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: Role or scope not allowed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
   /v1/identity/key:
     get:
       tags:
@@ -5667,7 +5908,7 @@ components:
     relayAuth:
       type: http
       scheme: bearer
-      description: hr_live_... channel relay key, held by a connected ChatFlow server (PLANNED).
+      description: hr_live_... channel relay key, held by a connected ChatFlow server.
     consoleKey:
       type: apiKey
       in: header
@@ -6757,11 +6998,166 @@ components:
           type: string
         text:
           type: string
+        source:
+          type: object
+          properties:
+            channelId:
+              type: string
+            channelLabel:
+              type:
+                - string
+                - "null"
+            externalSourceId:
+              type: string
+            kind:
+              type: string
+              enum:
+                - page
+                - document
+            url:
+              type:
+                - string
+                - "null"
+          required:
+            - channelId
+            - channelLabel
+            - externalSourceId
+            - kind
+            - url
       required:
         - id
         - title
         - chunks
         - createdAt
+    RelaySourceResult:
+      type: object
+      properties:
+        externalSourceId:
+          type: string
+        kind:
+          type: string
+          enum:
+            - page
+            - document
+        status:
+          type: string
+          enum:
+            - created
+            - replaced
+            - unchanged
+        characters:
+          type: integer
+        truncated:
+          type: boolean
+        chunks:
+          type: integer
+        updatedAt:
+          type: string
+      required:
+        - externalSourceId
+        - kind
+        - status
+        - characters
+        - truncated
+        - chunks
+        - updatedAt
+    RelaySourceList:
+      type: object
+      properties:
+        sources:
+          type: array
+          items:
+            type: object
+            properties:
+              externalSourceId:
+                type: string
+              kind:
+                type: string
+                enum:
+                  - page
+                  - document
+              title:
+                type: string
+              url:
+                type:
+                  - string
+                  - "null"
+              characters:
+                type: integer
+              updatedAt:
+                type: string
+            required:
+              - externalSourceId
+              - kind
+              - title
+              - url
+              - characters
+              - updatedAt
+        limits:
+          type: object
+          properties:
+            page:
+              type: object
+              properties:
+                sources:
+                  type: integer
+                charactersPerSource:
+                  type: integer
+                charactersTotal:
+                  type: integer
+              required:
+                - sources
+                - charactersPerSource
+                - charactersTotal
+            document:
+              type: object
+              properties:
+                sources:
+                  type: integer
+                charactersPerSource:
+                  type: integer
+                charactersTotal:
+                  type: integer
+              required:
+                - sources
+                - charactersPerSource
+                - charactersTotal
+          required:
+            - page
+            - document
+        used:
+          type: object
+          properties:
+            page:
+              type: object
+              properties:
+                sources:
+                  type: integer
+                characters:
+                  type: integer
+              required:
+                - sources
+                - characters
+            document:
+              type: object
+              properties:
+                sources:
+                  type: integer
+                characters:
+                  type: integer
+              required:
+                - sources
+                - characters
+          required:
+            - page
+            - document
+        writable:
+          type: boolean
+      required:
+        - sources
+        - limits
+        - used
+        - writable
     AnalyticsSummary:
       type: object
       properties:

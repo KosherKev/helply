@@ -85,7 +85,10 @@ export interface ApiKey { id: string; name: string; prefix: string; scopes: stri
 export interface Webhook { id: string; url: string; events: string[]; createdAt: string }
 export interface Delivery { id: string; event: string; status: 'pending' | 'delivered' | 'failed'; attempts: number; responseStatus: number | null; error: string | null; createdAt: string }
 export interface AuditEvent { id: string; actorType: string; actorId: string | null; action: string; detail: Record<string, unknown>; createdAt: string }
-export interface KnowledgeDoc { id: string; title: string; chunks: number; createdAt: string; updatedAt?: string; text?: string }
+export interface KnowledgeDoc { id: string; title: string; chunks: number; createdAt: string; updatedAt?: string; text?: string; source?: KnowledgeSource }
+/** Set on a document ChatFlow synced: read-only here. */
+export interface KnowledgeSource { channelId: string; channelLabel: string | null; externalSourceId: string; kind: 'page' | 'document'; url: string | null }
+export interface KnowledgeSite { id: string; url: string }
 export interface LogSource { source: 'workspace' | 'environment' | null; baseUrl: string | null; service: string | null; userIdField: string; apiKeyMasked: string | null }
 export interface LogSourceTest { ok: boolean; sampleCount: number; issues: { code: string; message: string }[] }
 export interface AnalyticsSummary {

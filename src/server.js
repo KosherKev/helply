@@ -49,7 +49,7 @@ const buildApp = (config = load(), overrides = {}) => {
   const app = express();
   app.disable("x-powered-by");
   app.set("trust proxy", config.trustProxy);
-  app.use(express.json({ limit: "9mb" }));
+  app.use(express.json({ limit: "9mb", verify: (req, res, buf) => { req.rawBodyBytes = buf.length; } })); // some routes take less than 9 MB
 
   app.use((req, res, next) => {
     req.id = crypto.randomUUID();
@@ -169,7 +169,8 @@ const buildApp = (config = load(), overrides = {}) => {
     if (status === 500) console.error("[helply] unhandled:", err?.name, err?.message);
     if (err.retryAfter) res.set("Retry-After", String(err.retryAfter));
     res.status(status).json({
-      error: { code: err.code || (status === 500 ? "internal_error" : status === 400 ? "bad_request" : "error"), message: status === 500 ? "Something went wrong" : err.message },
+      // The body parser's own 413 has no code; ChatFlow needs one to know it should cut the text.
+      error: { code: err.code || (status === 413 && req.path.startsWith("/v1/relay/knowledge/") ? "source_too_large" : status === 500 ? "internal_error" : status === 400 ? "bad_request" : "error"), message: status === 500 ? "Something went wrong" : err.message },
       requestId: req.id,
     });
   });

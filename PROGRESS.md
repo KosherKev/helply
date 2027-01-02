@@ -8,8 +8,9 @@ Single source of truth for project state. Read top to bottom at the start of eve
 |---|---|
 | Current phase | **Post-submission: building it into a product.** Diagnostic tools: contract v1.0 frozen 2026-12-13 (`docs/TOOL_CONTRACT.md`, `docs/schemas/`), nothing built yet. First audit batch fixed 2026-12-10 (`docs/FEATURES_AUDIT.md` section 8). Storage moved behind an async driver with a Postgres backend 2026-12-11 (branch `claude/postgres-store-c15da9`, not merged). |
 | Blocking issues | Demo lockdown is **live and confirmed** (2026-12-11: saving Business details as the demo owner is refused with the shared-demo message). Open: F-02 (ChatFlow poller), F-12 to F-14, F-17 to F-26. |
+| ChatFlow content sync (2027-01-02) | Helply side (H2, H3) built on branch `claude/content-sync-build-53369d`, merged into `main` 2027-01-02. `RELAY_KNOWLEDGE_SYNC` is off by default. ChatFlow side (C1, C2) not started. See KL-113 to KL-117. |
 | Next action | **2027-01-02:** Texify runs in its own workspace, verified live. Kevin: turn the Texify tools off in BevinGh; find why the Render free hours ran out; suspend the old `helply-pjww` service. Open code work: FAQ answers mask the company's own email and phone (Known Limitations). |
-| Crawler and masking fixes (2027-01-02) | KL-113 and KL-114 fixed on branch `fix/crawler-truncation-slow-masks` (from `8b07940`; commits `d008686`, `ecd6cdb`, plus this note), not merged or pushed. Sites indexed before the fix stay cut until re-indexed. `npm test` 378 tests, 375 pass, 3 skipped; Postgres 378/378. The crawler can still be stalled by hostile HTML (KL-118). |
+| Crawler and masking fixes (2027-01-02) | KL-113 and KL-114 fixed on branch `fix/crawler-truncation-slow-masks` (from `8b07940`; commits `d008686`, `ecd6cdb`, plus this note), merged into `main` 2027-01-02. Sites indexed before the fix stay cut until re-indexed. `npm test` 378 tests, 375 pass, 3 skipped; Postgres 378/378. The crawler can still be stalled by hostile HTML (KL-118). |
 | Diagnostic tools (agent C, 2026-12-13) | Helply-side executor and registry built in `src/tools/` on branch `feat/tools-executor` (commits `881592b`, `a3ddf99`, `c02ffd3`, `59a3b6b`), not merged. No planner uses it yet; no product serves tools yet. See KL-64 to KL-70. |
 | Repo state | Local `main` (440cb1d) holds the tools contract docs, unpushed; `feat/tools-executor` is rebased onto it, unpushed. Otherwise: `main` pushed at `c1fc99f`; this note is a local commit on top. |
 | Verified running | 2026-12-11 after the push: live `/health` is ok and `durable`, `/v1/config` shows demo mode and sign-up on, Vercel succeeded. The lockdown was then confirmed by a signed-in check on the live demo (read-only error shown). Before that, it was not observable from outside (a console key is set, so anonymous writes return 401 either way). |
@@ -44,6 +45,13 @@ This file said "not a git repository" and "28/28", but `git log` showed 9 commit
 - The four slow masks (email, JWT, "my pin is", "password is") were rewritten. Nothing is deleted from long runs, so a minified log message or a long link is kept. On 300,000 random inputs the old and new masks gave the same output. One intended difference: after "password is", a run over 500 characters is masked even with no digit in it.
 - The content sync branch's `scrubDocument` was not reused: that branch is not merged. Its removal of runs over 500 characters is no longer needed for speed; whether to keep it is a choice at merge time.
 - The crawler now masks with `scrubText` and keeps the 20,000 character limit per page.
+
+### 2027-01-02 ChatFlow content sync, Helply side (H2, H3)
+- Built to `docs/CHATFLOW_CONTENT_SYNC_DESIGN.md`. Kevin told the planning chat to start; he has **not** answered section 8 one by one, so the recommended answers were used: the section 3 limits as written, content kept when Helply is off, crawl and sync both allowed with a dashboard warning. The per-property switch is ChatFlow's.
+- **Masking departs from the design's wording.** It names `scrubString`, which cuts text to 400 characters (KL-113). Sync uses `scrubDocument` (`src/logs/redact.js`): the same masks over the whole text. Several masks are quadratic on long unbroken runs (100,000 letters took 25 s, blocking the server), so before masking, runs over 500 characters become `[removed]`, repeated spaces and blank lines are collapsed and NUL is dropped.
+- All five routes share the 60 a minute knowledge limit (the design names writes only), so none of them uses the message budget.
+- Also: `GET /v1/knowledge/:id` returned only `text` (a missing `await`); fixed, since synced items are read there.
+- **Retrieval at full limits** (one channel, 50 pages and 20 documents, 1,430 chunks, this Mac, local Postgres): median 46 ms on SQLite, 44 ms on Postgres; p95 80 ms and 64 ms. Totals kept. A hosted database adds transfer time for about 1 MB of text per question, not measured (KL-115).
 
 ### 2026-12-27 Helply items move to this board
 - The ChatFlow board now carries ChatFlow items only; Helply's are tracked here.
@@ -437,7 +445,10 @@ This file said "not a git repository" and "28/28", but `git log` showed 9 commit
 112. FAQ questions and answers are scrubbed for emails and phone numbers on save (`faqFields` in `src/routes/business.js`), so a company's own support contacts are stored as `[email]` / `[phone]` and would be given to customers that way. Found 2027-01-02 entering Texify's FAQs; that entry was reworded. Not fixed. Whether the assistant quotes the contacts held in Business details is untested.
 113. ~~The website crawler stores only the first 400 characters of each page (`scrubString` cap).~~ Fixed 2027-01-02. Pages indexed before then stay cut until the site is re-indexed.
 114. ~~The masks in `scrubText` take quadratic time on a long unbroken run (25 s for 100,000 letters).~~ Fixed 2027-01-02: 512 KB of each tested input masks in under 0.1 s.
-118. The crawler's HTML patterns (`htmlToText`, `linksOf` in `src/knowledge-crawler.js`) are also quadratic on malformed markup: 2.5 s for 40,000 `<` characters, 5 s for 100,000 characters of unclosed `<a ` links. A hostile or broken 512 KB page could block the server for minutes (estimate, not timed at that size). Found 2027-01-02, not fixed. (115 to 117 are used on the content sync branch.)
+115. Retrieval still loads every chunk of the workspace per question, and the sync limits are per channel, so a workspace with several ChatFlow properties adds them up. Measured only against a local database.
+116. Content sync's one-write-at-a-time lock is per process; with more than one Helply instance, concurrent PUTs could pass a limit by a few.
+117. Helply has no dashboard screen for its own indexed websites, so the double-index warning cannot link to one. Deleting a synced item was not clicked through in a browser.
+118. The crawler's HTML patterns (`htmlToText`, `linksOf` in `src/knowledge-crawler.js`) are also quadratic on malformed markup: 2.5 s for 40,000 `<` characters, 5 s for 100,000 characters of unclosed `<a ` links. A hostile or broken 512 KB page could block the server for minutes (estimate, not timed at that size). Found 2027-01-02, not fixed.
 
 ## Next Steps
 
@@ -464,14 +475,24 @@ This file said "not a git repository" and "28/28", but `git log` showed 9 commit
 
 20. ~~Diagnostic tools for one Texify workspace.~~ Done 2026-12-27: connected, 5 tools approved and on, signed-in balance and sender ID questions answered with cited evidence.
 21. Kevin: find why the free hours ran out (three services share them); suspend the old `helply-pjww` service once DNS has caught up.
+22. ChatFlow content sync: ~~review and merge~~ (done 2027-01-02); ChatFlow builds C1 and C2; then set `RELAY_KNOWLEDGE_SYNC=true` and try one property (design section 6, Go live).
 23. After `fix/crawler-truncation-slow-masks` is merged and deployed: re-index each indexed website; fix KL-118.
 
 ## Changelog
+
+### 2027-01-02 (merge of the crawler fix and content sync)
+- Merged into `main` and pushed 2027-01-02 on Kevin's approval. `scrubDocument` keeps removing unbroken runs over 500 characters: no longer needed for speed, left as built and tested.
 
 ### 2027-01-02 (crawled pages cut short, slow masks, branch `fix/crawler-truncation-slow-masks`)
 - **Fixed:** KL-114, the masks run in linear time (`d008686`). KL-113, the crawler keeps the whole page text (`ecd6cdb`).
 - **Verified:** the new tests failed before the fix; `npm test` 378 tests, 375 pass, 3 skipped; Postgres suite 378 of 378.
 - **Not done:** KL-118; no real website was crawled; nothing pushed or merged.
+
+### 2027-01-02 (ChatFlow content sync, Helply side, branch `claude/content-sync-build-53369d`)
+- **Built:** the five relay endpoints (`src/routes/relayKnowledge.js`), the `RELAY_KNOWLEDGE_SYNC` switch, migration `009` / Postgres `005`, masking, per-kind limits, its own rate limit (`RATE_RELAY_KNOWLEDGE`), disconnect clean-up, demo refusal, and the Knowledge screen labels, delete note and double-index warning. Contract in `docs/API_CONTRACT.md` and `docs/openapi.yaml`.
+- **Verified:** `npm test` 401 tests, 398 pass, 3 skipped; Postgres suite 401 of 401 (about 14 minutes); `npm --prefix web run build` passes; the Knowledge screen looked at in a browser against a throwaway local server.
+- **Not done:** ChatFlow's side; delete and its confirm box not clicked in the browser; nothing pushed or merged.
+- **Commit:** `277831e`.
 
 ### 2027-01-02 (document titles in the knowledge prompt, branch `fix/knowledge-title-escape`)
 - Titles (crawled page titles, file names) went into the model's knowledge block unstripped, so one could close the block. They are now one line with the prompt's tags removed. `test/knowledge-title.test.js` fails without the fix.

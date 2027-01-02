@@ -1,9 +1,10 @@
 import { useRef, useState, type DragEvent } from 'react'
 import { explain } from '../api'
 import { useAsync } from '../hooks/useAsync'
-import { Button, Card, EmptyState, ErrorBanner, PageTitle, Spinner, relTime } from '../components/ui'
-import type { KnowledgeDoc } from '../types'
+import { Button, Card, Chip, EmptyState, ErrorBanner, PageTitle, Spinner, relTime } from '../components/ui'
+import type { KnowledgeDoc, KnowledgeSite } from '../types'
 import { useAuth } from './auth'
+import { deleteWarning, doubleIndexed, syncedInfo } from './knowledgeLogic'
 
 const readText = (f: File) => new Promise<string>((res, rej) => { const r = new FileReader(); r.onload = () => res(String(r.result)); r.onerror = () => rej(r.error); r.readAsText(f) })
 const b64 = (s: string) => btoa(String.fromCharCode(...new TextEncoder().encode(s)).replace(/[^\x00-\xff]/g, '?'))
@@ -11,6 +12,9 @@ const b64 = (s: string) => btoa(String.fromCharCode(...new TextEncoder().encode(
 export default function Knowledge() {
   const { call, can } = useAuth()
   const docs = useAsync(() => call<{ documents: KnowledgeDoc[] }>('/v1/knowledge'), [])
+  const sites = useAsync(() => call<{ data: KnowledgeSite[] }>('/v1/knowledge/sites'), [])
+  const twice = doubleIndexed(docs.data?.documents ?? [], sites.data?.data ?? [])
+  const synced = docs.data?.documents.some((d) => d.source)
   const admin = can('admin')
   const [title, setTitle] = useState('')
   const [text, setText] = useState('')
@@ -37,7 +41,7 @@ export default function Knowledge() {
   }
   const onDrop = (e: DragEvent) => { e.preventDefault(); setDrag(false); const f = e.dataTransfer.files?.[0]; if (f) void loadFile(f) }
   const remove = async (d: KnowledgeDoc) => {
-    if (!window.confirm(`Delete “${d.title}”? The assistant will stop using it.`)) return
+    if (!window.confirm(deleteWarning(d))) return
     try { await call(`/v1/knowledge/${d.id}`, { method: 'DELETE' }); await docs.reload(true) } catch (e) { setMsg({ ok: false, text: explain(e) }) }
   }
 
@@ -48,13 +52,23 @@ export default function Knowledge() {
       {docs.error && <ErrorBanner message={docs.error} onRetry={() => void docs.reload()} />}
       {docs.loading && !docs.data && <Spinner />}
       {docs.data && docs.data.documents.length === 0 && <EmptyState title="No documents yet">{admin ? 'Add your delivery, returns or payments policies below.' : 'Ask an admin to add documents.'}</EmptyState>}
+      {twice.length > 0 && <p role="status" className="mb-4 max-w-2xl text-sm text-danger">⚠ {twice.join(', ')} is indexed here and also sent by ChatFlow, so the assistant may read the same text twice. Keep one: switch sync off in ChatFlow, or remove Helply’s own index of that website.</p>}
+      {synced && <p className="mb-4 max-w-2xl text-sm text-muted">Items marked ChatFlow are read-only here. Change them on your website or in ChatFlow. If you delete one, the next sync adds it again.</p>}
       {docs.data && docs.data.documents.length > 0 && (
-        <Card className="overflow-hidden"><ul className="divide-y divide-line">{docs.data.documents.map((d) => (
-          <li key={d.id} className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 text-sm">
-            <span className="font-medium">{d.title}</span><span className="text-muted">{d.chunks} chunk{d.chunks === 1 ? '' : 's'} · added {relTime(d.createdAt)}</span>
-            {admin && <Button size="sm" variant="secondary" aria-label={`Delete ${d.title}`} onClick={() => void remove(d)}>Delete</Button>}
-          </li>
-        ))}</ul></Card>
+        <Card className="overflow-hidden"><ul className="divide-y divide-line">{docs.data.documents.map((d) => {
+          const from = syncedInfo(d)
+          return (
+            <li key={d.id} className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 text-sm">
+              <span className="flex flex-wrap items-center gap-2">
+                <span className="font-medium">{d.title}</span>
+                {from && <Chip tone="info" title={from.channel ? `Channel: ${from.channel}` : undefined}>{from.label}</Chip>}
+                {from?.href && <a className="text-blue underline" href={from.href} target="_blank" rel="noopener noreferrer">page</a>}
+              </span>
+              <span className="text-muted">{d.chunks} chunk{d.chunks === 1 ? '' : 's'} · {from ? `synced ${relTime(d.updatedAt ?? d.createdAt)}` : `added ${relTime(d.createdAt)}`}</span>
+              {admin && <Button size="sm" variant="secondary" aria-label={`Delete ${d.title}`} onClick={() => void remove(d)}>Delete</Button>}
+            </li>
+          )
+        })}</ul></Card>
       )}
       {admin && (
         <Card className="mt-5 p-4">

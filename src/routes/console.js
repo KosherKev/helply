@@ -140,6 +140,7 @@ module.exports = (ctx) => {
   route("put", "/v1/knowledge/:id", guard({ role: "admin" }), async (req, res) => {
     const { title, text } = req.body || {};
     if (text !== undefined) validText(text);
+    if ((await repo.getKnowledge(ws(req), req.params.id))?.source) throw new HttpError(409, "synced_read_only", "This comes from ChatFlow. Change it on the website or in ChatFlow, then sync again.");
     const doc = (await repo.updateKnowledge(ws(req), req.params.id, { title, text }));
     if (!doc) throw new HttpError(404, "not_found", "Document not found");
     (await ctx.audit(req, "knowledge_updated", { docId: doc.id }));

@@ -1,6 +1,6 @@
 # Design: send a ChatFlow property's site content to its Helply workspace
 
-Version 2, 2027-01-02. **Nothing here is built.** Requested through the ChatFlow planner, who checked ChatFlow's side.
+Version 2, 2027-01-02. **Helply's side (H1 to H3) is built; ChatFlow's is not.** Where the build differs, `docs/API_CONTRACT.md` ("ChatFlow content sync") is the contract: masking keeps the whole text (section 4 names `scrubString`, which cuts at 400 characters). Requested through the ChatFlow planner, who checked ChatFlow's side.
 
 ## Summary for Kevin
 
