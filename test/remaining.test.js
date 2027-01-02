@@ -210,3 +210,14 @@ test("customers list and detail; notify-fixed hands the list to a webhook and ne
     assert.equal((await s.call(`/v1/issues/${issue.id}/notify-fixed`, { method: "POST", token: agent.token, body: { dryRun: true } })).status, 403);
   } finally { await s.close(); }
 });
+
+// KL-113: a crawled page is a document, not a log field, so it is not cut to 400 characters.
+test("crawler keeps the whole page text, masked, up to 20,000 characters", async () => {
+  const line = "We deliver across Accra and Kumasi every weekday. ";
+  const page = (body) => ({ status: 200, headers: { "content-type": "text/html" }, body });
+  const crawlOne = async (html) => (await crawl("https://shop.test/", { fetchPage: async (u) => (u.endsWith("robots.txt") ? { status: 404, headers: {}, body: "" } : page(html)) }))[0].text;
+  const text = await crawlOne(`<p>${line.repeat(40)}</p><p>Write to ama@example.com. Closed on Sundays.</p>`);
+  assert.ok(text.length > 2000);
+  assert.ok(text.endsWith("Write to [email]. Closed on Sundays."));
+  assert.equal((await crawlOne(`<p>${line.repeat(1000)}</p>`)).length, 20_000);
+});

@@ -4,7 +4,7 @@
  * Pages are untrusted: only visible text is kept (script/style/markup removed), nothing is executed or rendered, and the
  * text is scrubbed and chunked like any uploaded document. The fetcher is injected so tests never touch the network.
  */
-const { scrubString } = require("./logs/redact");
+const { scrubText } = require("./logs/redact");
 
 const SKIP_EXT = /\.(png|jpe?g|gif|svg|webp|ico|pdf|zip|gz|mp4|mp3|css|js|json|xml|woff2?|ttf)(\?|$)/i;
 const ENTITIES = { "&amp;": "&", "&lt;": "<", "&gt;": ">", "&quot;": '"', "&#39;": "'", "&nbsp;": " " };
@@ -66,7 +66,7 @@ const crawl = async (startUrl, { fetchPage, maxPages = 30, maxDepth = 2, totalMs
     try { r = await fetchPage(url); } catch (err) { if (!pages.length && url === start.toString()) throw err; continue; }
     if (r.status !== 200 || !/text\/(html|plain)/i.test(String(r.headers?.["content-type"] || "text/html"))) continue;
     const { title, text } = htmlToText(r.body);
-    if (text.length >= 40) pages.push({ url, title: title || u.pathname, text: scrubString(text).slice(0, 20_000) });
+    if (text.length >= 40) pages.push({ url, title: title || u.pathname, text: scrubText(text).slice(0, 20_000) });
     if (depth < maxDepth) for (const l of linksOf(r.body, start)) if (!seen.has(l)) { seen.add(l); queue.push({ url: l, depth: depth + 1 }); }
   }
   return pages;
