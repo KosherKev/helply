@@ -216,6 +216,36 @@ Spec: `docs/openapi.yaml` (tags Channels and Relay). Guide for the ChatFlow side
 - **Workspace setting `aiLive`** (`PATCH /v1/workspace`): `false` pauses the AI for the whole workspace. Customer messages are recorded and handed to a person, with no model or log work (direct API: a handoff reply; relay: `suppressed: "ai_paused"`).
 - New audit events: `channel_connected`, `channel_key_rotated`, `channel_disconnected`, `ai_live_changed`, `relay_identity_changed`.
 
+## ChatFlow content sync (relay key)
+Design and reasons: `docs/CHATFLOW_CONTENT_SYNC_DESIGN.md`. Spec: `docs/openapi.yaml` (tag Relay). ChatFlow pushes the full text of a property's indexed pages and owner files into that channel's workspace, where they are read-only reference documents. The workspace and channel come from the relay key only; every read, write and delete is filtered by both.
+
+Two kinds of source, each with its own limits per channel:
+
+| `kind` | Id | Sources | Characters each | Characters in total | `url` |
+|---|---|---|---|---|---|
+| `page` (default) | `pg_…` | 50 | 20,000 | 600,000 | required, http(s), at most 2,048 characters |
+| `document` | `src_…` | 20 | 100,000 | 400,000 | not used (ignored if sent) |
+
+An id is 1 to 128 characters of `A-Z a-z 0-9 _ -` and starts with the prefix of its kind.
+
+| Method and path | Body | Answer |
+|---|---|---|
+| `PUT /v1/relay/knowledge/sources/:externalSourceId` | `{ kind?, title, url?, text }` | 200 `{ externalSourceId, kind, status: "created"\|"replaced"\|"unchanged", characters, truncated, chunks, updatedAt }` |
+| `GET /v1/relay/knowledge/sources` | | 200 `{ sources: [{ externalSourceId, kind, title, url, characters, updatedAt }], limits, used, writable }` |
+| `DELETE /v1/relay/knowledge/sources/:externalSourceId` | | 204, also when already gone |
+| `POST /v1/relay/knowledge/sync-complete` | `{ kind, keep: [ids] }` | 200 `{ kind, removed, kept }`: deletes this channel's synced sources of that kind not in `keep`. `kind` is required; `keep` holds 1 to 1,000 ids of that kind (empty is `400`) |
+| `DELETE /v1/relay/knowledge/sources[?kind=page\|document]` | | 200 `{ removed }` (a trailing slash with no id is `400`, so an empty id can never delete everything) |
+
+- `title` is required and cut at 120 characters; line breaks become spaces. `text` needs at least 20 characters. Text over the cap is cut, and `truncated` is `true`.
+- An identical re-send (same kind, title, url and text as stored) answers `unchanged` and writes nothing.
+- **Masking.** Title and text are masked (secrets, emails, phone and card numbers) before they are stored, as whole text (no 400-character log cap). Before masking, control character NUL is removed, runs of spaces become one space, blank lines become one, and an unbroken run over 500 characters becomes `[removed]` (this keeps masking fast). `characters` counts the stored text.
+- `GET` returns only this channel's synced sources, never the text. `writable` is `false` when sync is off or the workspace is the read-only demo.
+- **Switch.** `RELAY_KNOWLEDGE_SYNC=true` turns sync on; default off. Off, `PUT` and `sync-complete` answer `404 sync_unavailable`; `GET` and both `DELETE`s keep working.
+- **Rate limit.** 60 a minute per channel (`RATE_RELAY_KNOWLEDGE`) for these five routes, separate from the 120 a minute for the other relay routes. `429` carries `RateLimit-Reset` in seconds.
+- **Errors**, in the relay's usual shape: `400 invalid_request` (bad id or prefix, unknown kind, missing title or url, text too short, empty `keep`), `401 invalid_relay_key`, `403 demo_read_only` (PUT, sync-complete and DELETE in the read-only demo workspace), `404 sync_unavailable`, `409 source_limit` / `storage_limit`, `413 source_too_large` (request body over 400 KB), `429 rate_limited`.
+- **Disconnecting a channel** deletes its synced sources. Nothing here can touch documents added in Helply, crawled sites, FAQs, Business details, tickets or settings.
+- **In Helply.** Synced sources appear in `GET /v1/knowledge` with `source: { channelId, channelLabel, externalSourceId, kind, url }`. An admin can delete one (the next sync adds it again) but not edit it (`PUT /v1/knowledge/:id` answers `409 synced_read_only`). In answers they are cited as `Website (ChatFlow): <title>` or `File (ChatFlow): <title>` and rank like other documents, below FAQs and Business details.
+
 ## v1.2 built: onboarding, business profile, FAQ
 Spec: `docs/openapi.yaml` (tags Onboarding, Business). Behaviour and the as-built notes: `docs/API_V1_2_PLAN.md`. New workspaces from `POST /v1/auth/register` start with `settings.aiLive = false`; switching on requires the onboarding checklist (`409 not_ready`). New audit events: `onboarding_test`, `business_profile_changed`, `faq_created|updated|deleted|imported`. Test runs are invisible to conversation/ticket lists and analytics.
 

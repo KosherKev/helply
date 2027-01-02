@@ -25,6 +25,7 @@ const load = (env = process.env) => ({
   emailApiKey: env.EMAIL_API_KEY || "",
   // Only an editable (local) demo allows local log sources by default: on a public one it would be SSRF.
   allowPrivateLogSources: env.ALLOW_PRIVATE_LOG_SOURCES !== undefined ? env.ALLOW_PRIVATE_LOG_SOURCES === "true" : env.DEMO_MODE === "true" && env.DEMO_READ_ONLY === "false",
+  relayKnowledgeSync: env.RELAY_KNOWLEDGE_SYNC === "true", // ChatFlow may push page and file text (docs/API_CONTRACT.md); off by default
   demoPassword: env.DEMO_PASSWORD || "helply-demo-pass",
   consoleKey: env.CONSOLE_KEY || "",
   jwtSecret: env.HELPLY_JWT_SECRET || "",
@@ -48,7 +49,7 @@ const load = (env = process.env) => ({
     translatePath: env.KHAYA_TRANSLATE_PATH || "/v1/translate",
   },
   roundTripThreshold: Number(env.ROUND_TRIP_THRESHOLD) > 0 ? Number(env.ROUND_TRIP_THRESHOLD) : 0.4,
-  rate: { supportPerIpPerMin: num(env.RATE_SUPPORT_IP, 30), supportPerWorkspacePerMin: num(env.RATE_SUPPORT_WS, 300), apiPerWorkspacePerMin: num(env.RATE_API_WS, 600), loginPerIpPerMin: num(env.RATE_LOGIN_IP, 10), relayPerChannelPerMin: num(env.RATE_RELAY_CHANNEL, 120) },
+  rate: { supportPerIpPerMin: num(env.RATE_SUPPORT_IP, 30), supportPerWorkspacePerMin: num(env.RATE_SUPPORT_WS, 300), apiPerWorkspacePerMin: num(env.RATE_API_WS, 600), loginPerIpPerMin: num(env.RATE_LOGIN_IP, 10), relayPerChannelPerMin: num(env.RATE_RELAY_CHANNEL, 120), relayKnowledgePerChannelPerMin: num(env.RATE_RELAY_KNOWLEDGE, 60) },
   aiDaily: { perWorkspace: cap(env.AI_DAILY_LIMIT_WORKSPACE, 200), total: cap(env.AI_DAILY_LIMIT_TOTAL, 1000) },
   limits: { maxMessageChars: 1000, evidenceLines: 25, logQueryLimit: 50, maxAudioBytes: 5 * 1024 * 1024 },
 });

@@ -85,4 +85,20 @@ const redact = (value, depth = 0) => {
   return String(value);
 };
 
-module.exports = { redact, scrubString, scrubText, isSensitiveKey };
+const MAX_UNBROKEN = 500;
+
+/**
+ * Masks a whole document (no length cap). Several masks take quadratic time on a very long unbroken run, which would stall the
+ * server, so such runs are removed first and repeated spaces and blank lines are collapsed.
+ */
+const scrubDocument = (input) =>
+  scrubText(
+    String(input)
+      .replace(/\u0000/g, "")
+      .replace(/\r\n?/g, "\n")
+      .replace(/[^\S\n]+/g, " ")
+      .replace(/\n(?: ?\n)+/g, "\n\n")
+      .replace(new RegExp(`\\S{${MAX_UNBROKEN + 1},}`, "g"), "[removed]")
+  );
+
+module.exports = { redact, scrubString, scrubText, scrubDocument, isSensitiveKey };

@@ -57,6 +57,10 @@ const DEFAULT_SETTINGS = Object.freeze({
   aiLive: true, // false = paused: every customer message goes to a person, no model or log work
 });
 
+/** How a synced source is cited in answers and in the Glass Box. */
+const SYNCED_LABEL = { page: "Website (ChatFlow)", document: "File (ChatFlow)" };
+const channelLocks = new Map(); // channel id -> tail of its content-sync queue (this process only)
+
 const ticketLocks = new Map(); // workspace id -> tail of the createTicket queue (this process only)
 
 const createRepo = (driver) => {
@@ -362,8 +366,16 @@ const createRepo = (driver) => {
     for (const c of chunks) await ins.run(ws, docId, c);
     return chunks.length;
   };
-  const summarizeDoc = async (ws, id) =>
-    (await q("SELECT d.id, d.title, d.created_at AS \"createdAt\", d.updated_at AS \"updatedAt\", (SELECT COUNT(*) FROM knowledge_chunks k WHERE k.workspace_id = d.workspace_id AND k.doc_id = d.id) AS chunks FROM knowledge_docs d WHERE d.workspace_id = ? AND d.id = ?").get(need(ws), String(id))) || null;
+  const summarizeDoc = async (ws, id) => {
+    const r = await q(
+      `SELECT d.id, d.title, d.created_at AS "createdAt", d.updated_at AS "updatedAt", (SELECT COUNT(*) FROM knowledge_chunks k WHERE k.workspace_id = d.workspace_id AND k.doc_id = d.id) AS chunks,
+        d.channel_id AS "channelId", d.source_id AS "sourceId", d.source_kind AS "sourceKind", d.source_url AS "sourceUrl", c.label AS "channelLabel"
+       FROM knowledge_docs d LEFT JOIN channels c ON c.id = d.channel_id AND c.workspace_id = d.workspace_id WHERE d.workspace_id = ? AND d.id = ?`
+    ).get(need(ws), String(id));
+    if (!r) return null;
+    const { channelId, sourceId, sourceKind, sourceUrl, channelLabel, ...doc } = r;
+    return channelId ? { ...doc, source: { channelId, channelLabel, externalSourceId: sourceId, kind: sourceKind, url: sourceUrl } } : doc;
+  };
   const addKnowledge = async (ws, { title, text }) => {
     const id = `K-${crypto.randomBytes(4).toString("hex")}`;
     const t = now();
@@ -377,7 +389,7 @@ const createRepo = (driver) => {
   };
   const getKnowledge = async (ws, id) => {
     const d = (await q("SELECT * FROM knowledge_docs WHERE workspace_id = ? AND id = ?").get(need(ws), String(id)));
-    return d && { ...summarizeDoc(ws, id), text: d.body };
+    return d && { ...(await summarizeDoc(ws, id)), text: d.body };
   };
   const updateKnowledge = async (ws, id, { title, text }) => {
     const d = (await q("SELECT * FROM knowledge_docs WHERE workspace_id = ? AND id = ?").get(need(ws), String(id)));
@@ -401,7 +413,8 @@ const createRepo = (driver) => {
     need(ws);
     const qs = new Set(tokenize(query));
     if (!qs.size) return [];
-    const rows = (await q("SELECT d.title AS title, c.text AS text FROM knowledge_chunks c JOIN knowledge_docs d ON d.id = c.doc_id AND d.workspace_id = c.workspace_id WHERE c.workspace_id = ?").all(ws)).map((r) => ({ ...r, boost: 1 }));
+    const rows = (await q("SELECT d.title AS title, d.source_kind AS kind, c.text AS text FROM knowledge_chunks c JOIN knowledge_docs d ON d.id = c.doc_id AND d.workspace_id = c.workspace_id WHERE c.workspace_id = ?").all(ws))
+      .map((r) => ({ title: r.kind ? `${SYNCED_LABEL[r.kind]}: ${r.title}` : r.title, text: r.text, boost: 1 }));
     // FAQ entries are company-approved answers: they rank above documents. Business details are only offered when the question matches them.
     for (const f of (await q("SELECT question, answer FROM faqs WHERE workspace_id = ? AND enabled = 1").all(ws))) rows.push({ title: "FAQ", text: `Q: ${f.question}\nA: ${f.answer}`, boost: 1.5 });
     const p = (await getBusinessProfile(ws));
@@ -415,6 +428,70 @@ const createRepo = (driver) => {
       if (hits) scored.push({ title: r.title, text: r.text, score: (r.boost * hits) / Math.sqrt(words.size + 1) });
     }
     return scored.sort((a, b) => b.score - a.score).slice(0, k);
+  };
+
+  // ── synced sources (ChatFlow content sync): always scoped by workspace AND channel ──
+  /** One write at a time per channel, so limits hold and a disconnect cannot interleave with a write. */
+  const withChannelLock = async (channelId, fn) => {
+    const turn = channelLocks.get(channelId) || Promise.resolve();
+    let release;
+    const tail = new Promise((r) => { release = r; });
+    channelLocks.set(channelId, tail);
+    await turn;
+    try {
+      return await fn();
+    } finally {
+      release();
+      if (channelLocks.get(channelId) === tail) channelLocks.delete(channelId);
+    }
+  };
+  /** Creates or replaces one source. `limit` is that kind's { sources, charactersTotal }. */
+  const putSyncedSource = async (ws, channelId, { externalSourceId, kind, title, url, text }, limit) => {
+    need(ws);
+    return withChannelLock(channelId, () => driver.tx(async (t) => {
+      if (!(await t.get("SELECT id FROM channels WHERE workspace_id = ? AND id = ?", [ws, channelId]))) return { error: "channel_gone" };
+      const cur = await t.get("SELECT id, title, body, source_url, updated_at FROM knowledge_docs WHERE workspace_id = ? AND channel_id = ? AND source_id = ?", [ws, channelId, externalSourceId]);
+      if (cur && cur.title === title && cur.body === text && (cur.source_url ?? null) === url) {
+        const { n } = await t.get("SELECT COUNT(*) AS n FROM knowledge_chunks WHERE workspace_id = ? AND doc_id = ?", [ws, cur.id]);
+        return { status: "unchanged", chunks: n, updatedAt: cur.updated_at };
+      }
+      const others = await t.get("SELECT COUNT(*) AS n, COALESCE(SUM(source_chars), 0) AS chars FROM knowledge_docs WHERE workspace_id = ? AND channel_id = ? AND source_kind = ? AND source_id != ?", [ws, channelId, kind, externalSourceId]);
+      if (!cur && Number(others.n) >= limit.sources) return { error: "source_limit" };
+      if (Number(others.chars) + text.length > limit.charactersTotal) return { error: "storage_limit" };
+      const at = now();
+      const id = cur ? cur.id : `K-${crypto.randomBytes(8).toString("hex")}`;
+      if (cur) {
+        await t.run("UPDATE knowledge_docs SET title = ?, body = ?, source_url = ?, source_chars = ?, updated_at = ? WHERE workspace_id = ? AND id = ?", [title, text, url, text.length, at, ws, id]);
+        await t.run("DELETE FROM knowledge_chunks WHERE workspace_id = ? AND doc_id = ?", [ws, id]);
+      } else {
+        await t.run("INSERT INTO knowledge_docs (id, workspace_id, title, body, created_at, updated_at, channel_id, source_id, source_kind, source_url, source_chars) VALUES (?,?,?,?,?,?,?,?,?,?,?)", [id, ws, title, text, at, at, channelId, externalSourceId, kind, url, text.length]);
+      }
+      const chunks = chunkText(text);
+      for (const c of chunks) await t.run("INSERT INTO knowledge_chunks (workspace_id, doc_id, text) VALUES (?,?,?)", [ws, id, c]);
+      return { status: cur ? "replaced" : "created", chunks: chunks.length, updatedAt: at };
+    }));
+  };
+  const listSyncedSources = async (ws, channelId) =>
+    (await q("SELECT source_id AS \"externalSourceId\", source_kind AS kind, title, source_url AS url, source_chars AS characters, updated_at AS \"updatedAt\" FROM knowledge_docs WHERE workspace_id = ? AND channel_id = ? ORDER BY source_kind, source_id").all(need(ws), String(channelId)));
+  /** Deletes this channel's synced documents and their chunks, narrowed by id, kind, or "every id not in keep". */
+  const removeSynced = async (t, ws, channelId, { sourceId, kind, keep }) => {
+    const where = ["workspace_id = ?", "channel_id = ?"];
+    const args = [ws, String(channelId)];
+    if (sourceId) { where.push("source_id = ?"); args.push(sourceId); }
+    if (kind) { where.push("source_kind = ?"); args.push(kind); }
+    if (keep) { where.push(`source_id NOT IN (${keep.map(() => "?").join(",")})`); args.push(...keep); }
+    const match = where.join(" AND ");
+    await t.run(`DELETE FROM knowledge_chunks WHERE workspace_id = ? AND doc_id IN (SELECT id FROM knowledge_docs WHERE ${match})`, [ws, ...args]);
+    return (await t.run(`DELETE FROM knowledge_docs WHERE ${match}`, args)).changes;
+  };
+  /** @returns {{removed:number, kept:number}} kept = what remains of that kind (or of both) on this channel */
+  const deleteSyncedSources = async (ws, channelId, filter = {}) => {
+    need(ws);
+    return withChannelLock(channelId, () => driver.tx(async (t) => {
+      const removed = await removeSynced(t, ws, channelId, filter);
+      const left = await t.get(`SELECT COUNT(*) AS n FROM knowledge_docs WHERE workspace_id = ? AND channel_id = ?${filter.kind ? " AND source_kind = ?" : ""}`, [ws, String(channelId), ...(filter.kind ? [filter.kind] : [])]);
+      return { removed, kept: Number(left.n) };
+    }));
   };
 
   // ── audit (append only) ───────────────────────────────────────────────
@@ -792,7 +869,14 @@ const createRepo = (driver) => {
   };
   const rotateChannelKey = async (ws, id, { keyHash, keyPrefix }) =>
     (await q("UPDATE channels SET key_hash = ?, key_prefix = ?, status = 'pending', last_seen_at = NULL WHERE workspace_id = ? AND id = ?").run(keyHash, keyPrefix, need(ws), String(id))).changes > 0;
-  const deleteChannel = async (ws, id) => (await q("DELETE FROM channels WHERE workspace_id = ? AND id = ?").run(need(ws), String(id))).changes > 0;
+  /** Disconnecting also removes what the channel synced, in one transaction. */
+  const deleteChannel = async (ws, id) => {
+    need(ws);
+    return withChannelLock(String(id), () => driver.tx(async (t) => {
+      await removeSynced(t, ws, id, {});
+      return (await t.run("DELETE FROM channels WHERE workspace_id = ? AND id = ?", [ws, String(id)])).changes > 0;
+    }));
+  };
   const touchChannel = async (ws, id) => (await q("UPDATE channels SET status = 'connected', last_seen_at = ? WHERE workspace_id = ? AND id = ?").run(now(), need(ws), String(id)));
   const getChannelConversation = async (ws, channelId, externalConversationId) => {
     const r = (await q("SELECT * FROM channel_conversations WHERE workspace_id = ? AND channel_id = ? AND external_conversation_id = ?").get(need(ws), String(channelId), String(externalConversationId)));
@@ -890,7 +974,7 @@ const createRepo = (driver) => {
     getLogSource, putLogSource,
     createConversation, getConversation, bindConversationCustomer, updateConversation, listConversations, addMessage, getMessage, listMessages, messagePage, ticketIdsForConversation, recordTicket, listRelayReplies, updateMessage, listPendingMessages,
     createTicket, getTicket, listTickets, updateTicket, addNote, listNotes,
-    addKnowledge, listKnowledge, getKnowledge, updateKnowledge, reindexKnowledge, deleteKnowledge, retrieve,
+    addKnowledge, listKnowledge, getKnowledge, updateKnowledge, reindexKnowledge, deleteKnowledge, retrieve, putSyncedSource, listSyncedSources, deleteSyncedSources,
     addAudit, listAudit,
     createWebhook, getWebhook, getWebhookSecretEnc, listWebhooks, listWebhooksForEvent, deleteWebhook, addDelivery, updateDelivery, listDeliveries,
     getBusinessProfile, putBusinessProfile, createFaq, getFaq, countFaqs, faqExists, listFaqs, updateFaq, deleteFaq, getOnboardingState, recordLogTest, recordCustomerTest, countKnowledgeDocs, hasVerifiedCustomerActivity,

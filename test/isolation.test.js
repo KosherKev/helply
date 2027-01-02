@@ -78,6 +78,25 @@ test("B cannot read, change or delete anything that belongs to A", async () => {
   } finally { await s.close(); }
 });
 
+test("a relay key reaches only its own channel's synced sources", async () => {
+  const { s, A, B } = await twoWorkspaces();
+  try {
+    s.ctx.config.relayKnowledgeSync = true;
+    const key = async (w) => (await s.call("/v1/channels", { method: "POST", token: w.session, body: { kind: "chatflow", label: "Site", externalId: `wid_${w.ws}` } })).data.relayKey;
+    const [a, b] = [await key(A), await key(B)];
+    const base = "/v1/relay/knowledge/sources";
+    assert.equal((await s.call(`${base}/pg_1`, { method: "PUT", token: a, body: { title: "A page", url: "https://a.example/", text: "Alpha opens on weekdays only, all day." } })).status, 200);
+    assert.deepEqual((await s.call(base, { token: b })).data.sources, []);
+    assert.equal((await s.call(`${base}/pg_1`, { method: "DELETE", token: b })).status, 204);
+    assert.equal((await s.call(base, { method: "DELETE", token: b })).data.removed, 0);
+    assert.equal((await s.call("/v1/relay/knowledge/sync-complete", { method: "POST", token: b, body: { kind: "page", keep: ["pg_2"] } })).data.removed, 0);
+    assert.equal((await s.call(base, { token: a })).data.sources.length, 1);
+    const id = (await s.call("/v1/knowledge", { token: A.session })).data.documents.find((d) => d.source).id;
+    assert.equal((await s.call(`/v1/knowledge/${id}`, { token: B.session })).status, 404);
+    assert.equal((await s.call(`/v1/knowledge/${id}`, { method: "DELETE", token: B.session })).status, 404);
+  } finally { await s.close(); }
+});
+
 test("list endpoints never include the other workspace's rows", async () => {
   const { s, A, B } = await twoWorkspaces();
   try {

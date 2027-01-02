@@ -211,4 +211,6 @@ module.exports = (ctx) => {
     (await repo.touchChannel(w.id, req.relay.channelId));
     res.json({ aiEnabled: w.settings.aiLive && llm.isConfigured(), fallbackMessage: ctx.core.HANDOFF_TEXT, languages: w.settings.languages });
   });
+
+  require("./relayKnowledge")(ctx, relayAuth);
 };
