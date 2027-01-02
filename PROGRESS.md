@@ -8,7 +8,7 @@ Single source of truth for project state. Read top to bottom at the start of eve
 |---|---|
 | Current phase | **Post-submission: building it into a product.** Diagnostic tools: contract v1.0 frozen 2026-12-13 (`docs/TOOL_CONTRACT.md`, `docs/schemas/`), nothing built yet. First audit batch fixed 2026-12-10 (`docs/FEATURES_AUDIT.md` section 8). Storage moved behind an async driver with a Postgres backend 2026-12-11 (branch `claude/postgres-store-c15da9`, not merged). |
 | Blocking issues | Demo lockdown is **live and confirmed** (2026-12-11: saving Business details as the demo owner is refused with the shared-demo message). Open: F-02 (ChatFlow poller), F-12 to F-14, F-17 to F-26. |
-| Next action | **2026-12-27:** Texify diagnostic tools work live (Next step 20 done). Kevin: (1) decide whether Texify gets its own workspace before real customers (it shares BevinGh with FYP); (2) find why the Render free hours ran out; suspend the old `helply-pjww` service. |
+| Next action | **2027-01-02:** Texify runs in its own workspace, verified live. Kevin: turn the Texify tools off in BevinGh; find why the Render free hours ran out; suspend the old `helply-pjww` service. Open code work: FAQ answers mask the company's own email and phone (Known Limitations). |
 | Diagnostic tools (agent C, 2026-12-13) | Helply-side executor and registry built in `src/tools/` on branch `feat/tools-executor` (commits `881592b`, `a3ddf99`, `c02ffd3`, `59a3b6b`), not merged. No planner uses it yet; no product serves tools yet. See KL-64 to KL-70. |
 | Repo state | Local `main` (440cb1d) holds the tools contract docs, unpushed; `feat/tools-executor` is rebased onto it, unpushed. Otherwise: `main` pushed at `c1fc99f`; this note is a local commit on top. |
 | Verified running | 2026-12-11 after the push: live `/health` is ok and `durable`, `/v1/config` shows demo mode and sign-up on, Vercel succeeded. The lockdown was then confirmed by a signed-in check on the live demo (read-only error shown). Before that, it was not observable from outside (a console key is set, so anonymous writes return 401 either way). |
@@ -428,6 +428,7 @@ This file said "not a git repository" and "28/28", but `git log` showed 9 commit
 109. No route disconnects a tool product, and connecting an existing id whose new manifest is rejected keeps the NEW base URL and credential (the old tools and approvals stay; `src/tools/registry.js` `connectProduct`). The Tools screen warns before replacing; the behaviour is unchanged.
 110. The Tools screen cannot raise a tool's tier (`tierFloor`) and there is still no view of `tool_audit` (KL-66).
 111. The Tools screen was checked by hand in a browser against the in-test fake product. No component tests, and not run against a real Texify. The dashboard logo does not load under `npm --prefix web run dev` (no `web/public/brand/`); not caused by this work.
+112. FAQ questions and answers are scrubbed for emails and phone numbers on save (`faqFields` in `src/routes/business.js`), so a company's own support contacts are stored as `[email]` / `[phone]` and would be given to customers that way. Found 2027-01-02 entering Texify's FAQs; that entry was reworded. Not fixed. Whether the assistant quotes the contacts held in Business details is untested.
 
 ## Next Steps
 
@@ -456,6 +457,11 @@ This file said "not a git repository" and "28/28", but `git log` showed 9 commit
 21. Kevin: find why the free hours ran out (three services share them); suspend the old `helply-pjww` service once DNS has caught up.
 
 ## Changelog
+
+### 2027-01-02 (Texify moved to its own workspace)
+- **Done:** new Texify workspace with business details, 21 FAQs (from Texify General, open points confirmed by Kevin), key `k1`, product `texify`, five tools approved, tools on, ChatFlow widget connected.
+- **Verified on production:** a signed-in "What's my SMS balance?" in the new workspace was answered from a tool with cited evidence (T-0001).
+- **Found:** FAQ answers mask company contacts (Known Limitations). The Browser pane blocks `confirm()` popups, so those steps need Kevin's own browser.
 
 ### 2026-12-27 (Texify tools verified live)
 - **Seen on the production dashboard:** signed-in balance question answered from a tool with a cited record and no invented reason; sender ID question answered; evidence table shows "Record date". Code at `519f2ac` on `main`.
