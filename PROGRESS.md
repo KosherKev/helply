@@ -484,7 +484,7 @@ This file said "not a git repository" and "28/28", but `git log` showed 9 commit
 ### 2027-01-02 (add a website from the Knowledge screen, branch `feat/knowledge-add-website`)
 - **Built:** a Websites card on the Knowledge screen: add, see status, read again, remove (`web/src/app/Websites.tsx`). No API change. A redirect failure is explained in plain words.
 - **Verified:** `npm test` passes (406 tests, 403 pass, 3 skipped, before the redirect message; its test file re-run after, 5 of 5); web build passes; tried against a local server with texify.org (KL-119). Remove and Read again were not clicked.
-- **Not done:** not merged or pushed. `RELAY_KNOWLEDGE_SYNC=true` set on Render by Kevin, not verified from outside.
+- **Merged and pushed** 2027-01-02 on Kevin's approval (`c22f214`). One test failed once in the pre-push run and passed in 11 reruns; its name was not captured. `RELAY_KNOWLEDGE_SYNC=true` set on Render by Kevin, not verified from outside.
 
 ### 2027-01-02 (merge of the crawler fix and content sync)
 - Merged into `main` (`b87b458`) and pushed 2027-01-02 on Kevin's approval. Merged tree: `npm test` 404 tests, 401 pass, 3 skipped; Postgres 404 of 404; web build passes. `scrubDocument` keeps removing unbroken runs over 500 characters: no longer needed for speed, left as built and tested.
