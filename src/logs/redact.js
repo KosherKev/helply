@@ -16,15 +16,18 @@ const MAX_DEPTH = 6;
 const MAX_ITEMS = 20;
 const MAX_KEYS = 40;
 
-const JWT = /\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b/g;
+// Every mask must run in linear time: one long run of characters must not stall the server. So a mask whose opening run can be
+// very long matches that run even when the rest is missing (an optional group, checked in the replacement), instead of
+// failing and trying again from every position inside it.
+const JWT = /\beyJ([A-Za-z0-9_-]*)(\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b)?/g;
 const BEARER = /\bBearer\s+[A-Za-z0-9._~+/=-]{8,}/gi;
 const API_KEY = /\b(?:sk|pk|rk)_(?:live|test)_[A-Za-z0-9]{8,}\b|AIza[0-9A-Za-z_-]{20,}/g;
 // "token=abc123", "password: hunter2", "?api_key=...": secrets embedded in free text (error messages, URLs).
 const KV_SECRET = /\b(password|passwd|pwd|secret|client[_-]?secret|(?:access|refresh|auth|id|session|api)[_-]?token|token|api[_-]?key|apikey|authorization|pin|otp|cvv|cvc|ssn)(["']?\s*[:=]\s*["']?)(?!\[REDACTED\])[^\s"'&,;)]{3,}/gi;
 // Secrets typed in plain sentences: "my pin is 4821", "OTP 123456", "password is hunter2".
-const NL_CODE = /\b(pin|otp|cvv|cvc|passcode|verification code|one[- ]time (?:code|password))\b(\s*(?:is|was|na|:|=|-)?\s*)\d[\d -]{1,9}\d\b/gi;
-const NL_PASSWORD = /\b(password|passwd|passphrase)\b(\s*(?:is|was|:|=)\s*)(?=\S*\d)\S{4,}/gi;
-const EMAIL = /[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi;
+const NL_CODE = /\b(pin|otp|cvv|cvc|passcode|verification code|one[- ]time (?:code|password))\b(\s*(?:(?:is|was|na|:|=|-)\s*)?)\d[\d -]{1,9}\d\b/gi;
+const NL_PASSWORD = /\b(password|passwd|passphrase)\b(\s*(?:is|was|:|=)\s*)(?=\S{0,500}\d|\S{501})\S{4,}/gi;
+const EMAIL = /[A-Z0-9._%+-]+(@[A-Z0-9.-]+\.[A-Z]{2,})?/gi;
 const GH_PHONE = /(?:\+?233|\b0)[\s-]?[235-9]\d[\s-]?\d{3}[\s-]?\d{4}\b/g;
 const CARD = /\b(?:\d[ -]?){12,18}\d\b/g;
 
@@ -52,13 +55,13 @@ const luhn = (digits) => {
 /** Removes secrets and personal data from free text. No length cap: use for customer and agent messages. */
 const scrubText = (input) =>
   String(input)
-    .replace(JWT, "[jwt]")
+    .replace(JWT, (m, head, rest) => (rest && head.length >= 8 ? "[jwt]" : m))
     .replace(BEARER, "Bearer [REDACTED]")
     .replace(KV_SECRET, "$1$2[REDACTED]")
     .replace(NL_CODE, "$1$2[REDACTED]")
     .replace(NL_PASSWORD, "$1$2[REDACTED]")
     .replace(API_KEY, "[api-key]")
-    .replace(EMAIL, "[email]")
+    .replace(EMAIL, (m, domain) => (domain ? "[email]" : m))
     .replace(GH_PHONE, "[phone]")
     .replace(CARD, (m) => (luhn(m.replace(/\D/g, "")) ? "[card]" : m));
 

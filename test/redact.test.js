@@ -100,3 +100,38 @@ test("a full number or email beside a masked one is still scrubbed, and no digit
   const digits = (x) => (x.match(/\d/g) || []).length;
   assert.ok(digits(scrubString("***123")) <= digits("***123"));
 });
+
+// KL-114: masks must stay linear. These inputs took from seconds to half a minute each; the bound is generous on purpose.
+test("masks finish quickly on long unbroken runs and long gaps", () => {
+  const { scrubText } = require("../src/logs/redact");
+  const fill = (unit) => unit.repeat(Math.ceil(100_000 / unit.length));
+  const inputs = {
+    letters: fill("a"),
+    digits: fill("1"),
+    dots: `a@${fill("a.")}`,
+    hyphens: fill("a-"),
+    jwtStarts: fill("eyJaaaaaaaa-"),
+    spacesAfterPin: `pin${fill(" ")}`,
+    passphrases: fill("passphrase:"),
+  };
+  for (const [name, input] of Object.entries(inputs)) {
+    const t0 = process.hrtime.bigint();
+    scrubText(input);
+    const ms = Number(process.hrtime.bigint() - t0) / 1e6;
+    assert.ok(ms < 1000, `${name} took ${Math.round(ms)} ms`);
+  }
+});
+
+test("secrets beside or inside long runs are still masked", () => {
+  const { scrubText } = require("../src/logs/redact");
+  const run = "x".repeat(2000);
+  const jwt = `eyJhbGciOiJIUzI1NiJ9.eyJ${"a".repeat(900)}.abcdefghijk`;
+  assert.equal(scrubText(`${run} ama@example.com ${run}`), `${run} [email] ${run}`);
+  assert.equal(scrubText(`${run}@example.com`), "[email]");
+  assert.equal(scrubText(`got ${jwt} back`), "got [jwt] back");
+  assert.equal(scrubText(`a-${jwt}`), "a-[jwt]");
+  assert.equal(scrubText("a@b.co_x@d.com"), "[email][email]");
+  assert.equal(scrubText("password: password is hunter2"), "password: [REDACTED] is hunter2");
+  assert.equal(scrubText("passphrase: passphrase is hunter2"), "passphrase: passphrase is [REDACTED]");
+  assert.ok(!scrubText(`passphrase is ${run}1`).includes(run));
+});
