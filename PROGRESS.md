@@ -481,7 +481,7 @@ This file said "not a git repository" and "28/28", but `git log` showed 9 commit
 ## Changelog
 
 ### 2027-01-02 (merge of the crawler fix and content sync)
-- Merged into `main` and pushed 2027-01-02 on Kevin's approval. `scrubDocument` keeps removing unbroken runs over 500 characters: no longer needed for speed, left as built and tested.
+- Merged into `main` (`b87b458`) and pushed 2027-01-02 on Kevin's approval. Merged tree: `npm test` 404 tests, 401 pass, 3 skipped; Postgres 404 of 404; web build passes. `scrubDocument` keeps removing unbroken runs over 500 characters: no longer needed for speed, left as built and tested.
 
 ### 2027-01-02 (crawled pages cut short, slow masks, branch `fix/crawler-truncation-slow-masks`)
 - **Fixed:** KL-114, the masks run in linear time (`d008686`). KL-113, the crawler keeps the whole page text (`ecd6cdb`).
