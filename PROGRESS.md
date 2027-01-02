@@ -477,6 +477,7 @@ This file said "not a git repository" and "28/28", but `git log` showed 9 commit
 - **Built:** the five relay endpoints (`src/routes/relayKnowledge.js`), the `RELAY_KNOWLEDGE_SYNC` switch, migration `009` / Postgres `005`, masking, per-kind limits, its own rate limit (`RATE_RELAY_KNOWLEDGE`), disconnect clean-up, demo refusal, and the Knowledge screen labels, delete note and double-index warning. Contract in `docs/API_CONTRACT.md` and `docs/openapi.yaml`.
 - **Verified:** `npm test` 401 tests, 398 pass, 3 skipped; Postgres suite 401 of 401 (about 14 minutes); `npm --prefix web run build` passes; the Knowledge screen looked at in a browser against a throwaway local server.
 - **Not done:** ChatFlow's side; delete and its confirm box not clicked in the browser; nothing pushed or merged.
+- **Commit:** `277831e`.
 
 ### 2027-01-02 (document titles in the knowledge prompt, branch `fix/knowledge-title-escape`)
 - Titles (crawled page titles, file names) went into the model's knowledge block unstripped, so one could close the block. They are now one line with the prompt's tags removed. `test/knowledge-title.test.js` fails without the fix.
