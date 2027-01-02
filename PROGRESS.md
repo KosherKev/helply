@@ -458,6 +458,9 @@ This file said "not a git repository" and "28/28", but `git log` showed 9 commit
 
 ## Changelog
 
+### 2027-01-02 (document titles in the knowledge prompt, branch `fix/knowledge-title-escape`)
+- Titles (crawled page titles, file names) went into the model's knowledge block unstripped, so one could close the block. They are now one line with the prompt's tags removed. `test/knowledge-title.test.js` fails without the fix.
+
 ### 2027-01-02 (Texify moved to its own workspace)
 - **Done:** new Texify workspace with business details, 21 FAQs (from Texify General, open points confirmed by Kevin), key `k1`, product `texify`, five tools approved, tools on, ChatFlow widget connected.
 - **Verified on production:** a signed-in "What's my SMS balance?" in the new workspace was answered from a tool with cited evidence (T-0001).

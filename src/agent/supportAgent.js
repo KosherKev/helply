@@ -83,7 +83,8 @@ const createSupportAgent = ({ config, llm, language, store, fetchImpl = fetch, n
   const answerFromKnowledge = async (english, scoped, tone) => {
     const chunks = await scoped.retrieve(english, 3);
     if (!chunks.length) return null;
-    const knowledge = chunks.map((c) => `[${c.title}] ${P.escape(c.text)}`).join("\n---\n");
+    // Titles are untrusted too (crawled page titles, file names): one line, prompt tags stripped.
+    const knowledge = chunks.map((c) => `[${P.escape(String(c.title).replace(/[\r\n\u2028\u2029]+/g, " "))}] ${P.escape(c.text)}`).join("\n---\n");
     const r = await llm.generate({
       system: P.KB,
       user: `<knowledge>\n${knowledge}\n</knowledge>\n<customer_message>${P.escape(english)}</customer_message>${toneTag(tone)}`,
