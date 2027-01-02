@@ -9,6 +9,7 @@ Single source of truth for project state. Read top to bottom at the start of eve
 | Current phase | **Post-submission: building it into a product.** Diagnostic tools: contract v1.0 frozen 2026-12-13 (`docs/TOOL_CONTRACT.md`, `docs/schemas/`), nothing built yet. First audit batch fixed 2026-12-10 (`docs/FEATURES_AUDIT.md` section 8). Storage moved behind an async driver with a Postgres backend 2026-12-11 (branch `claude/postgres-store-c15da9`, not merged). |
 | Blocking issues | Demo lockdown is **live and confirmed** (2026-12-11: saving Business details as the demo owner is refused with the shared-demo message). Open: F-02 (ChatFlow poller), F-12 to F-14, F-17 to F-26. |
 | Next action | **2027-01-02:** Texify runs in its own workspace, verified live. Kevin: turn the Texify tools off in BevinGh; find why the Render free hours ran out; suspend the old `helply-pjww` service. Open code work: FAQ answers mask the company's own email and phone (Known Limitations). |
+| Crawler and masking fixes (2027-01-02) | KL-113 and KL-114 fixed on branch `fix/crawler-truncation-slow-masks` (from `8b07940`; commits `d008686`, `ecd6cdb`, plus this note), not merged or pushed. Sites indexed before the fix stay cut until re-indexed. `npm test` 378 tests, 375 pass, 3 skipped; Postgres 378/378. The crawler can still be stalled by hostile HTML (KL-118). |
 | Diagnostic tools (agent C, 2026-12-13) | Helply-side executor and registry built in `src/tools/` on branch `feat/tools-executor` (commits `881592b`, `a3ddf99`, `c02ffd3`, `59a3b6b`), not merged. No planner uses it yet; no product serves tools yet. See KL-64 to KL-70. |
 | Repo state | Local `main` (440cb1d) holds the tools contract docs, unpushed; `feat/tools-executor` is rebased onto it, unpushed. Otherwise: `main` pushed at `c1fc99f`; this note is a local commit on top. |
 | Verified running | 2026-12-11 after the push: live `/health` is ok and `durable`, `/v1/config` shows demo mode and sign-up on, Vercel succeeded. The lockdown was then confirmed by a signed-in check on the live demo (read-only error shown). Before that, it was not observable from outside (a console key is set, so anonymous writes return 401 either way). |
@@ -38,6 +39,11 @@ This file said "not a git repository" and "28/28", but `git log` showed 9 commit
 **Verified this session:** after `npm ci`, the full root suite passes, **73/73**. That resolves KL-8 (no borrowed Express). **Still open:** KL-9 (cross-repo filter), live-API checks (KL-2, KL-3, KL-13, KL-14), and the v1.1 decisions those commits made were not logged here at the time; they are only described by the code and `docs/`.
 
 ## Decisions log
+
+### 2027-01-02 Masks made linear, not guarded by deleting text
+- The four slow masks (email, JWT, "my pin is", "password is") were rewritten. Nothing is deleted from long runs, so a minified log message or a long link is kept. On 300,000 random inputs the old and new masks gave the same output. One intended difference: after "password is", a run over 500 characters is masked even with no digit in it.
+- The content sync branch's `scrubDocument` was not reused: that branch is not merged. Its removal of runs over 500 characters is no longer needed for speed; whether to keep it is a choice at merge time.
+- The crawler now masks with `scrubText` and keeps the 20,000 character limit per page.
 
 ### 2026-12-27 Helply items move to this board
 - The ChatFlow board now carries ChatFlow items only; Helply's are tracked here.
@@ -429,6 +435,9 @@ This file said "not a git repository" and "28/28", but `git log` showed 9 commit
 110. The Tools screen cannot raise a tool's tier (`tierFloor`) and there is still no view of `tool_audit` (KL-66).
 111. The Tools screen was checked by hand in a browser against the in-test fake product. No component tests, and not run against a real Texify. The dashboard logo does not load under `npm --prefix web run dev` (no `web/public/brand/`); not caused by this work.
 112. FAQ questions and answers are scrubbed for emails and phone numbers on save (`faqFields` in `src/routes/business.js`), so a company's own support contacts are stored as `[email]` / `[phone]` and would be given to customers that way. Found 2027-01-02 entering Texify's FAQs; that entry was reworded. Not fixed. Whether the assistant quotes the contacts held in Business details is untested.
+113. ~~The website crawler stores only the first 400 characters of each page (`scrubString` cap).~~ Fixed 2027-01-02. Pages indexed before then stay cut until the site is re-indexed.
+114. ~~The masks in `scrubText` take quadratic time on a long unbroken run (25 s for 100,000 letters).~~ Fixed 2027-01-02: 512 KB of each tested input masks in under 0.1 s.
+118. The crawler's HTML patterns (`htmlToText`, `linksOf` in `src/knowledge-crawler.js`) are also quadratic on malformed markup: 2.5 s for 40,000 `<` characters, 5 s for 100,000 characters of unclosed `<a ` links. A hostile or broken 512 KB page could block the server for minutes (estimate, not timed at that size). Found 2027-01-02, not fixed. (115 to 117 are used on the content sync branch.)
 
 ## Next Steps
 
@@ -455,8 +464,14 @@ This file said "not a git repository" and "28/28", but `git log` showed 9 commit
 
 20. ~~Diagnostic tools for one Texify workspace.~~ Done 2026-12-27: connected, 5 tools approved and on, signed-in balance and sender ID questions answered with cited evidence.
 21. Kevin: find why the free hours ran out (three services share them); suspend the old `helply-pjww` service once DNS has caught up.
+23. After `fix/crawler-truncation-slow-masks` is merged and deployed: re-index each indexed website; fix KL-118.
 
 ## Changelog
+
+### 2027-01-02 (crawled pages cut short, slow masks, branch `fix/crawler-truncation-slow-masks`)
+- **Fixed:** KL-114, the masks run in linear time (`d008686`). KL-113, the crawler keeps the whole page text (`ecd6cdb`).
+- **Verified:** the new tests failed before the fix; `npm test` 378 tests, 375 pass, 3 skipped; Postgres suite 378 of 378.
+- **Not done:** KL-118; no real website was crawled; nothing pushed or merged.
 
 ### 2027-01-02 (document titles in the knowledge prompt, branch `fix/knowledge-title-escape`)
 - Titles (crawled page titles, file names) went into the model's knowledge block unstripped, so one could close the block. They are now one line with the prompt's tags removed. `test/knowledge-title.test.js` fails without the fix.
